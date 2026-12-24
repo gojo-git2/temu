@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Skyloft Isles</title>
+<meta name="claude:search" content="Skyloft Isles is a first-person voxel sandbox with a large landscape, villages, towers, temples, caves, ores and a fiery second realm. Players dig and build in survival, or switch to creative mode to fly, place unlimited blocks and stamp whole structures. Keyboard or touch.">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#2b2350;--paper:#fff6ee}
+html,body{margin:0;height:100%;overflow:hidden;font-family:Fredoka,system-ui,sans-serif;color:var(--ink);touch-action:none;user-select:none}
+canvas{display:block}
+.p{position:fixed;background:var(--paper);border-radius:10px;padding:5px}
+#top{top:calc(8px + env(safe-area-inset-top,0px));left:8px;max-width:calc(100vw - 26px);display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+#bar{bottom:calc(8px + env(safe-area-inset-bottom,0px));left:8px;right:8px;display:flex;gap:4px;overflow-x:auto;touch-action:pan-x;white-space:nowrap}
+button{font:inherit;color:var(--ink);background:var(--paper);border:2px solid #cfc4e0;border-radius:8px;padding:4px 8px;cursor:pointer}
+#bar button{flex:none;font-size:13px}#bar i{display:block;width:32px;height:32px;margin:0 auto;border-radius:4px;image-rendering:pixelated}
+button.on{border:3px solid var(--ink)}#menubox:not([hidden]){display:contents}
+#x{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);color:#fff;font-size:26px;pointer-events:none;text-shadow:0 0 3px #000}
+#help{left:50%;top:50%;transform:translate(-50%,-50%);width:min(360px,82vw);padding:14px;text-align:center;z-index:2}
+.t{position:fixed;display:none;bottom:calc(102px + env(safe-area-inset-bottom,0px));grid-template-columns:repeat(3,50px);gap:4px}
+.t button{height:46px;padding:0}#move{left:8px}#act{right:8px;grid-template-columns:64px 64px}
+@media(pointer:coarse){.t{display:grid}}
+</style></head><body>
+<div id="x">+</div><div class="p" id="chat" hidden style="right:8px;top:calc(56px + env(safe-area-inset-top,0px));width:min(280px,80vw);z-index:2"><div id="log" aria-live="polite" style="max-height:28vh;overflow:auto;font-size:14px;overflow-wrap:anywhere"></div><input id="nick" maxlength="16" placeholder="Your name" aria-label="Your name" style="font:inherit;width:90%"><input id="say" maxlength="120" placeholder="Message, then Enter" aria-label="Message" style="font:inherit;width:90%"></div><div id="hearts" style="position:fixed;left:0;right:0;bottom:calc(98px + env(safe-area-inset-bottom,0px));text-align:center;font-size:20px;color:#ff3b55;text-shadow:0 0 3px #000;pointer-events:none"></div>
+<div class="p" id="top"><b id="info"></b><button id="talk">Chat (Enter)</button><button id="menu">Menu</button><span id="menubox" hidden><b id="codeinfo"></b><button id="helpb">Help</button><button id="mode" hidden></button><button id="fly"></button><button id="brush"></button><button id="kind"></button><button id="stamp">Build it (T)</button><button id="night">Day/night (N)</button><button id="home">Home (R)</button><button id="craft">Craft (C)</button><button id="eat">Eat (Q)</button><button id="pour">Bucket (X)</button></span><span id="msg" role="status"></span></div>
+<div class="p" id="book" hidden style="left:50%;top:50%;transform:translate(-50%,-50%);width:min(380px,90vw);max-height:60vh;overflow:auto;padding:10px;touch-action:pan-y"></div>
+<div class="p" id="bar"></div>
+<div class="t" id="move"><span></span><button data-k="KeyW">▲</button><span></span><button data-k="KeyA">◀</button><button data-k="KeyS">▼</button><button data-k="KeyD">▶</button></div>
+<div class="t" id="act"><button id="shoot">Shoot</button><button id="weapon">Gun</button><button id="blast">Blast</button><button id="boat">Boat</button><button id="lead">Lead</button><button id="dig">Dig</button><button id="put">Place</button><button data-k="Space">Up</button><button data-k="ShiftLeft">Down / Run</button></div>
+<div class="p" id="start" style="left:50%;top:50%;transform:translate(-50%,-50%);width:min(340px,86vw);max-height:70vh;overflow:auto;padding:14px;text-align:center;z-index:3"><h2>Skyloft Isles</h2><p id="where">Connecting…</p><div id="list"></div><p><input id="wname" maxlength="24" placeholder="New world name" aria-label="New world name" style="font:inherit;width:60%"> <input id="wseed" maxlength="24" placeholder="Seed (optional)" aria-label="Seed" style="font:inherit;width:60%"> <button id="make">Create</button></p><p><input id="code" maxlength="16" placeholder="Friend’s world code" aria-label="World code" style="font:inherit;width:60%"> <button id="join">Join</button></p></div>
+<div class="p" id="chest" hidden style="left:50%;top:50%;transform:translate(-50%,-50%);width:min(380px,90vw);max-height:60vh;overflow:auto;padding:10px;touch-action:pan-y;z-index:2"></div>
+<div class="p" id="help" hidden><h2>Skyloft Isles</h2><p>WASD moves (hold Shift or double-tap W to sprint), Space jumps, drag to look. Click or F digs, right-click or E places.</p><p>Gather, craft and survive. C opens crafting, Q eats, U fires an air blast, Z shoots. Bedrock at the bottom cannot be broken.</p><button id="go">Close</button></div>
+<script>
+// Connects the game to the Cloudflare server in src/worker.js.
+if (location.protocol.startsWith("http")) (() => {
+  let ws, ready, next = 1;
+  const waiting = new Map(), watches = new Map(), peers = new Map();
+  function connect() {
+    ws = new WebSocket(location.origin.replace(/^http/, "ws") + "/ws");
+    ready = new Promise((done) => ws.onopen = () => { done(); for (const p of watches.keys()) watch(p); });
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.peer) peers.set(m.peer, { peer: m.peer, presence: m.presence, seen: Date.now() });
+      else if (m.gone) peers.delete(m.gone);
+      else if (m.watch) deliver(m.watch, m.docs);
+      else { const w = waiting.get(m.id); waiting.delete(m.id); if (w) m.error ? w[1](new Error(m.error)) : w[0](m); }
+    };
+    ws.onclose = () => { for (const w of waiting.values()) w[1](new Error("offline")); waiting.clear(); peers.clear(); setTimeout(connect, 2000); };
+  }
+  async function call(op, path, data) {
+    await ready;
+    return new Promise((ok, no) => { const id = next++; waiting.set(id, [ok, no]); ws.send(JSON.stringify({ id, op, path, data })); });
+  }
+  const snap = (id, d) => ({ id, exists: d !== undefined, data: () => d });
+  const deliver = (path, docs) => watches.get(path)?.({ docs: docs.map(([id, d]) => snap(id, d)) });
+  const watch = (path) => call("watch", path).then((m) => deliver(path, m.docs)).catch(() => {});
+  // Only worlds you made or joined on this device are listed.
+  const known = () => { try { return JSON.parse(localStorage.getItem("sky:known")) || []; } catch { return []; } };
+  const remember = (p) => { const m = p.match(/^worlds\/(w[a-z0-9]+)$/); if (m && !known().includes(m[1])) try { localStorage.setItem("sky:known", JSON.stringify([...known(), m[1]])); } catch {} };
+  const doc = (path) => ({
+    async get() { const m = await call("get", path); if (m.exists) remember(path); return snap(path.split("/").pop(), m.exists ? m.data : undefined); },
+    async set(d) { await call("set", path, d); remember(path); },
+    async update(d) { await call("update", path, d); },
+  });
+  const db = {
+    doc,
+    collection: (path) => ({
+      async get() { const all = await Promise.all(known().map((id) => doc(path + "/" + id).get())); return { docs: all.filter((d) => d.exists) }; },
+      onSnapshot(fn) { watches.set(path, fn); watch(path); },
+    }),
+  };
+  const room = {
+    async presence(data) { if (ws.readyState === 1) ws.send(JSON.stringify({ op: "presence", data })); },
+    peers: () => [...peers.values()].filter((p) => Date.now() - p.seen < 5000),
+  };
+  const user = { async id() {
+    let id = localStorage.getItem("sky:uid");
+    if (!id) { id = crypto.randomUUID(); localStorage.setItem("sky:uid", id); }
+    return id;
+  } };
+  connect();
+  window.claude = { async use(name) { await ready; return { db, room, user }[name]; } };
+})();
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),fl=Math.floor,H=56,SEA=20;
+let rnd=Math.random,seed=0,rec=false,wid="",db=null,room=null,busy=false;const pend={},saved={};
+const B=[0,["Grass","#5cab45"],["Dirt","#86593a"],["Stone","#8b8b90"],["Coral","#ff7f91"],["Lamp","#ffe27a"],["Coal","#222026"],["Iron","#e8b796"],["Gold","#ffd23f"],["Sparkstone","#ff2838"],["Lapis","#2450d8"],["Emerald","#18d565"],["Diamond","#6ff5f0"],["Emberrock","#8a3038"],["Cinderite","#3d2b2b"],["Timber","#8c5a3c"],["Leaves","#2f8f68"],["Sand","#f0d99a"],["Brick","#b8544f"],["Snow","#f4f6ff"],["Glass","#bfe9f5"],["Portal","#b45cff"],["Cobble","#6f6f74","b"],["Planks","#b88a54","p"],["Gravel","#8d857f",""],["Red sand","#c46a32",""],["Sandstone","#d9c383","b"],["Rust clay","#a14e32",""],["Ochre clay","#c48a2c",""],["Cream clay","#d8b79a",""],["Ice","#a9d6f5",""],["Cactus","#3f8a3a","l"],["Pale log","#d9d5c8","l"],["Petals","#f2a7c8",""],["Jungle leaves","#3c9a22",""],["Pine leaves","#28543f",""],["Mud","#4a3d38",""],["Spore soil","#7d6580",""],["Red cap","#c22f2f",""],["Tan cap","#a87c58",""],["Cap stem","#e5dccb","l"],["Pumpkin","#e08a1e","l"],["Melon","#7fae2a","l"],["Hay","#d6b12c","p"],["Nightglass","#1d1430",""],["Marble","#e9e7e2",""],["Basalt","#4b4b52","l"],["Clay","#9aa3b5",""],["Bookshelf","#8a5f38","p"],["Copper","#cf7650","b"],["White wool","#eeeeee",""],["Red wool","#b32d2d",""],["Orange wool","#e8761a",""],["Yellow wool","#f2cc2e",""],["Green wool","#4f8a1f",""],["Blue wool","#2f46b0",""],["Purple wool","#7d2fae",""],["Black wool","#222228",""]];
+const I={};B.forEach((b,i)=>b&&(I[b[0]]=i));
+B.push(["Void shard","#38e0c0",""],["Void gate","#3050ff",""],["Skysail cache","#ff5fd2","b"],["Lava","#ff6a00",""],["Water","#2f7fe0",""],["Chest","#b0702c","p"],["Gun table","#55606e","b"],["Coal block","#26242a",""],["Iron block","#d8d2cc",""],["Gold block","#ffd23f",""],["Diamond block","#6ff5f0",""],["Emerald block","#18d565",""],["Lapis block","#2450d8",""],["Sparkstone block","#d81828",""],["Cinderite block","#4a3434",""],["Bedrock","#3a3a42",""],["Bed","#c4343c",""],["Stairs","#b88a54","p"],["Large chest","#b0702c","p"],["Sofa","#3d6fb5",""],["TV","#181a22",""],["Table","#9a6438","p"],["Chair","#8c5a3c","p"],["Rug","#b8405f",""],["Potted plant","#3f8a3a",""]);B.forEach((b,i)=>b&&(I[b[0]]=i));
+I["Gunsmith table"]=I["Gun table"];const P=21,N=B.length,V=I["Void gate"];
+function deco(n,col,X,Y,top){
+ const R=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(X+x,Y+y,w,h)},D="#00000066",L="#ffffffaa",at=(list,w,h,c)=>list.forEach(([x,y])=>R(x,y,w,h,c)),line=(pts,c)=>{g.strokeStyle=c;g.lineWidth=1;g.beginPath();pts.forEach(([x,y],i)=>i?g.lineTo(X+x,Y+y):g.moveTo(X+x,Y+y));g.stroke()},frame=c=>{R(0,0,16,1,c);R(0,15,16,1,c);R(0,0,1,16,c);R(15,0,1,16,c)},spots=[[2,3],[9,2],[5,8],[12,9],[3,12],[10,13]];
+ switch(n){
+ case"Grass":if(top)at(spots,1,3,"#2f7a2a");break;
+ case"Dirt":at(spots,2,2,"#5a3a24");at([[7,5],[13,4],[8,11]],1,1,"#b89070");break;
+ case"Stone":line([[1,3],[5,6],[4,10],[8,13]],D);line([[9,1],[11,5],[15,7]],D);break;
+ case"Coal":at([[2,2],[9,8],[4,11]],5,4,col);break;
+ case"Iron":at([[1,3],[8,7],[3,11]],7,2,col);break;
+ case"Gold":for(const[x,y]of[[3,3],[10,6],[5,11]]){R(x,y,3,3,col);R(x,y,1,1,L)}break;
+ case"Sparkstone":for(const y of[3,9])line([[1,y+3],[4,y],[7,y+3],[10,y],[14,y+3]],col);break;
+ case"Lapis":for(let x=2;x<15;x+=4)for(let y=2;y<15;y+=4)R(x+(y%8?0:1),y,2,2,col);break;
+ case"Emerald":for(const[x,y]of[[5,3],[10,10]]){R(x-1,y-1,3,7,col);R(x-2,y,5,5,col);R(x-1,y,1,2,L)}break;
+ case"Diamond":for(const[x,y]of[[5,4],[11,11]])for(let j=-3;j<4;j++)R(x-3+Math.abs(j),y+j,7-2*Math.abs(j),1,j<0?L:col);break;
+ case"Cinderite":line([[1,5],[6,3],[10,6],[15,4]],col);line([[1,12],[5,10],[11,13],[15,11]],col);break;
+ case"Emberrock":line([[0,9],[5,7],[8,11],[16,8]],"#ff7a30");break;
+ case"Coral":for(const x of[3,8,12]){R(x,4,2,12,"#c8405a");R(x-2,6,6,2,"#c8405a");R(x,3,2,2,L)}break;
+ case"Lamp":frame("#7a5a20");R(4,4,8,8,"#fff8d0");R(7,0,2,16,"#7a5a20");break;
+ case"Leaves":case"Jungle leaves":case"Pine leaves":if(n=="Pine leaves")for(const[x,y]of spots)line([[x-2,y-2],[x,y],[x+2,y-2]],"#9bd0a0");else at(spots,n=="Leaves"?2:4,n=="Leaves"?2:3,"#0f3d1c");break;
+ case"Sand":line([[0,5],[4,3],[8,5],[12,3],[16,5]],"#b89a55");line([[0,12],[4,10],[8,12],[12,10],[16,12]],"#b89a55");break;
+ case"Red sand":at(spots,1,1,L);at([[6,4],[13,13],[1,9]],3,1,D);break;
+ case"Snow":for(const[x,y]of[[4,4],[11,10]]){R(x-2,y,5,1,"#8fb4e8");R(x,y-2,1,5,"#8fb4e8")}break;
+ case"Glass":frame("#ffffff");line([[3,9],[9,3]],"#fff");line([[6,13],[13,6]],"#fff");break;
+ case"Cobble":for(const[x,y]of[[1,1],[9,1],[5,6],[13,6],[1,11],[9,11]]){R(x,y,6,4,"#00000030");R(x+1,y,4,1,L);R(x,y+4,6,1,D)}break;
+ case"Gravel":at(spots,3,2,D);at([[6,2],[1,8],[13,5],[8,12]],2,2,L);break;
+ case"Sandstone":R(0,0,16,3,"#f3e2a8");R(0,13,16,3,"#a88f50");break;
+ case"Rust clay":case"Ochre clay":case"Cream clay":for(let y=3;y<16;y+=5)if(n=="Rust clay")R(0,y,16,2,D);else if(n=="Ochre clay")line([[0,y+2],[4,y-1],[8,y+2],[12,y-1],[16,y+2]],D);else for(let x=2;x<16;x+=5)R(x,y,2,2,D);break;
+ case"Ice":line([[2,14],[7,8],[6,5],[11,1]],"#fff");line([[9,15],[14,9]],"#fff");break;
+ case"Cactus":for(let x=2;x<16;x+=5){R(x,0,1,16,D);for(let y=2;y<16;y+=4)R(x+1,y,2,1,"#fff6c0")}break;
+ case"Pale log":if(!top)at([[2,3],[8,8],[4,12],[11,2]],4,1,"#333");break;
+ case"Petals":for(const[x,y]of[[4,4],[11,6],[6,12]]){R(x-2,y,5,1,"#fff");R(x,y-2,1,5,"#fff");R(x,y,1,1,"#e0a000")}break;
+ case"Mud":at([[2,3],[8,9]],6,3,"#2a201c");at([[3,3],[9,9]],2,1,L);break;
+ case"Spore soil":for(const[x,y]of spots){R(x,y,2,2,"#e8c8ff");R(x,y+2,1,2,D)}break;
+ case"Red cap":at([[2,2],[10,4],[5,10]],4,4,"#fff");break;
+ case"Tan cap":for(const k of[3,6])line([[k,k],[16-k,k],[16-k,16-k],[k,16-k],[k,k]],D);break;
+ case"Cap stem":for(let x=3;x<16;x+=4)line([[x,0],[x+1,8],[x,16]],D);break;
+ case"Pumpkin":for(const x of[3,8,13])R(x,0,1,16,"#a85808");if(top)R(6,6,4,4,"#3f6a1a");break;
+ case"Melon":for(const x of[2,7,12])line([[x,0],[x+2,4],[x,8],[x+2,12],[x,16]],"#2f5a12");break;
+ case"Hay":R(0,4,16,2,"#8a3a1a");R(0,11,16,2,"#8a3a1a");break;
+ case"Nightglass":line([[2,10],[10,2]],"#a878ff");at([[11,11],[4,4],[13,5]],2,2,"#c9a0ff");break;
+ case"Marble":line([[0,4],[5,6],[7,11],[13,12],[16,15]],"#8a8a92");line([[8,0],[11,5],[16,6]],"#aaa");break;
+ case"Clay":frame(D);R(5,7,6,2,D);break;
+ case"Bookshelf":if(!top)for(const y of[1,9])for(let x=1;x<15;x+=2)R(x,y+(x%3?0:1),2,6-(x%3?0:1),["#b83232","#2f62b0","#3f8a3a","#d8b040"][(x+y)%4]);break;
+ case"Copper":at([[2,2],[12,2],[2,12],[12,12]],2,2,"#4fb89a");break;
+ case"Void shard":for(let j=0;j<14;j++)R(8-Math.min(j,13-j)/2,1+j,1+Math.min(j,13-j),1,j%3?"#0a7a68":L);break;
+ case"TV":R(2,3,12,8,"#3a7ad0");line([[3,9],[8,4]],"#fff");break;
+ case"Large chest":case"Chest":frame("#3a2008");R(0,6,16,2,"#3a2008");R(6,5,4,5,"#ffd23f");R(7,7,2,2,"#3a2008");break;
+ case"Gun table":line([[8,1],[8,15]],"#ffb020");line([[1,8],[15,8]],"#ffb020");frame("#20242c");break;
+ case"Lava":line([[0,4],[5,2],[9,6],[16,3]],"#ffe040");line([[0,12],[6,14],[11,9],[16,12]],"#ffe040");break;
+ case"Water":for(const y of[4,11])line([[1,y],[4,y-2],[7,y],[10,y-2],[14,y]],"#bfe4ff");break;
+ case"Void gate":case"Portal":frame(L);R(4,4,8,8,D);R(6,6,4,4,L);break;
+ case"Bedrock":for(const[x,y]of spots){R(x-1,y-1,5,4,"#000000aa");R(x+2,y+2,3,2,"#ffffff55")}break;
+ default:if(n.endsWith(" block")){frame(D);R(2,2,12,1,L);R(2,2,1,12,L);R(5,5,6,6,D);R(6,6,4,4,L)}else if(n.endsWith("wool")){for(let x=0;x<16;x+=4)for(let y=0;y<16;y+=4)R(x+((y/4)%2)*2,y,2,2,"#ffffff30");frame(D)}}}
+const atlas=document.createElement("canvas");atlas.width=16*N;atlas.height=32;const g=atlas.getContext("2d");
+for(let i=1;i<N;i++)for(let r=0;r<2;r++){const o=(i>5&&i<13)||i==14,x=i*16,y=r*16,k=B[i][2];g.fillStyle=o?(i==14?"#8a3038":"#8b8b90"):i==1&&!r?"#86593a":B[i][1];g.fillRect(x,y,16,16);
+ for(let j=0;j<45;j++){g.fillStyle=j%2?"#ffffff20":"#00000025";g.fillRect(x+fl(rnd()*14),y+fl(rnd()*15),2,1)}
+ if(i==1&&!r){g.fillStyle=B[1][1];for(let j=0;j<16;j++)g.fillRect(x+j,y,1,3+fl(rnd()*3))}
+ g.fillStyle="#00000040";
+ if(k=="p"||k=="b")for(let j=0;j<16;j+=4){g.fillRect(x,y+j,16,1);if(k=="b")g.fillRect(x+(j%8?4:12),y+j,1,4)}
+ if(k=="l"||i==15){if(r){g.strokeStyle="#00000055";for(const q of[2,5])g.strokeRect(x+q+.5,y+q+.5,15-2*q,15-2*q)}else for(let j=2;j<16;j+=4)g.fillRect(x+j,y,1,16)}
+ deco(B[i][0],B[i][1],x,y,r)}
+const icons=atlas.toDataURL();
+const tex=new THREE.CanvasTexture(atlas);tex.magFilter=tex.minFilter=THREE.NearestFilter;
+const mat=new THREE.MeshBasicMaterial({map:tex,vertexColors:true});
+function makeWorld(S){return{S,d:new Uint8Array(S*S*H),ch:new Map(),dirty:new Set()}}
+const over=makeWorld(256),ember=makeWorld(128),voidw=makeWorld(128);let W=over,sail=false,mined=0,target="",fy=0,won=false;
+const inside=(x,y,z)=>x>=0&&z>=0&&y>=0&&x<W.S&&z<W.S&&y<H;
+const get=(x,y,z)=>y<0?3:inside(x,y,z)?W.d[(x*W.S+z)*H+y]:0;
+function set(x,y,z,t){if(!inside(x,y,z)||y<1||W.d[(x*W.S+z)*H+y]==I.Bedrock)return;W.d[(x*W.S+z)*H+y]=t;if(rec)note(x,y,z,t);if(!building)for(const[a,b]of[[0,0],[1,0],[-1,0],[0,1],[0,-1]])W.dirty.add(((x+a)>>4)+","+((z+b)>>4))}
+const loot={};
+function chest(x,y,z,k){set(x,y,z,I.Chest);if(!rec)loot[DIMS.indexOf(W)+"_"+x+"_"+y+"_"+z]=k}
+function box(x,y,z,w,h,d,t,hollow){for(let i=0;i<w;i++)for(let j=0;j<h;j++)for(let k=0;k<d;k++){const edge=i==0||k==0||i==w-1||k==d-1||j==0||j==h-1;set(x+i,y+j,z+k,!hollow||edge?t:0)}}
+const BUILDS={
+ House(x,y,z){box(x-3,y,z-3,7,5,7,15,1);box(x,y+1,z-3,1,2,1,0);box(x-3,y+2,z,1,1,1,20);box(x+3,y+2,z,1,1,1,20);for(let i=0;i<4;i++)box(x-4+i,y+5+i,z-4+i,9-2*i,1,9-2*i,18);set(x,y+3,z,5);chest(x+2,y+1,z-2,"village")},
+ Tower(x,y,z){box(x-3,y,z-3,7,18,7,3,1);box(x,y+1,z-3,1,2,1,0);for(let j=0;j<17;j++)set(x-2+[0,1,2,3,4,4,4,4,4,3,2,1,0,0,0,0][j%16],y+1+j,z-2+[0,0,0,0,0,1,2,3,4,4,4,4,4,3,2,1][j%16],15);box(x-4,y+17,z-4,9,1,9,3);box(x-1,y+17,z-1,3,1,3,0);for(let a=-4;a<=4;a+=2)for(const[i,k]of[[a,-4],[a,4],[-4,a],[4,a]])set(x+i,y+18,z+k,3);set(x+3,y+18,z+3,5);chest(x+2,y+1,z+2,"tower")},
+ Temple(x,y,z){for(let i=0;i<8;i++)box(x-8+i,y+i,z-8+i,17-2*i,1,17-2*i,17);box(x-4,y,z-4,9,4,9,0);box(x-1,y,z-8,3,3,5,0);box(x-1,y,z-1,3,1,3,8);set(x,y+1,z,12);chest(x+3,y,z+3,"temple")},
+ Tree(x,y,z){box(x-2,y+3,z-2,5,2,5,16);box(x-1,y+5,z-1,3,2,3,16);box(x,y,z,1,5,1,15)},
+ Cactus(x,y,z){box(x,y,z,1,2+fl(rnd()*3),1,I.Cactus)},
+ Pine(x,y,z){for(let i=0;i<4;i++){const r=i<2?2:1;box(x-r,y+2+i*2,z-r,2*r+1,1,2*r+1,I["Pine leaves"])}box(x,y,z,1,9,1,15);set(x,y+9,z,I["Pine leaves"])},
+ Pale(x,y,z){box(x-2,y+4,z-2,5,2,5,16);box(x-1,y+6,z-1,3,1,3,16);box(x,y,z,1,6,1,I["Pale log"])},
+ Jungle(x,y,z){const h=8+fl(rnd()*6);box(x-3,y+h-1,z-3,7,2,7,I["Jungle leaves"]);box(x-1,y+h+1,z-1,3,1,3,I["Jungle leaves"]);box(x,y,z,1,h,1,15)},
+ Willow(x,y,z){box(x-3,y+4,z-3,7,1,7,16);box(x-2,y+5,z-2,5,1,5,16);for(const[a,b]of[[-3,-3],[3,3],[-3,3],[3,-3]])box(x+a,y+2,z+b,1,2,1,16);box(x,y,z,1,5,1,15)},
+ Shroom(x,y,z){box(x,y,z,1,5,1,I["Cap stem"]);box(x-3,y+5,z-3,7,2,7,rnd()<.5?I["Red cap"]:I["Tan cap"])},
+ Blossom(x,y,z){box(x-3,y+3,z-2,7,2,5,I.Petals);box(x-2,y+3,z-3,5,2,7,I.Petals);box(x-1,y+5,z-1,3,1,3,I.Petals);box(x,y,z,1,5,1,15)},
+ Spike(x,y,z){const h=3+fl(rnd()*8);box(x,y,z,2,h,2,I.Ice);box(x,y+h,z,1,3,1,I.Ice)},
+ Igloo(x,y,z){for(let a=-4;a<=4;a++)for(let b=0;b<=4;b++)for(let c=-4;c<=4;c++){const d=Math.hypot(a,b,c);if(d<4.6)set(x+a,y+b,z+c,d>3.4?I.Snow:0)}box(x,y,z+3,1,2,2,0);set(x,y+3,z,5);set(x+2,y,z,I.Bookshelf);chest(x-2,y,z,"snow")},
+ Hut(x,y,z){for(const[a,c]of[[-3,-3],[3,-3],[-3,3],[3,3]])box(x+a,y,z+c,1,3,1,15);box(x-3,y+2,z-3,7,5,7,I.Planks,1);box(x,y+3,z+3,1,2,1,0);box(x-4,y+7,z-4,9,1,9,15);for(let i=0;i<3;i++)box(x,y+i,z+6-i,1,1,1,I.Planks);set(x,y+3,z,5);chest(x+2,y+3,z-2,"swamp")},
+ Ruin(x,y,z){for(let a=-5;a<=5;a++)for(let c=-5;c<=5;c++){set(x+a,y-1,z+c,I.Cobble);if(Math.abs(a)==5||Math.abs(c)==5)box(x+a,y,z+c,1,1+fl(rnd()*5),1,rnd()<.3?16:I.Cobble)}box(x,y,z+5,1,3,1,0);box(x-1,y,z-1,3,1,3,3);set(x,y+1,z,I.Gold);chest(x+3,y,z+3,"jungle")},
+ Portal(x,y,z){box(x-2,y,z,5,6,1,3);box(x-1,y+1,z,3,4,1,P)}
+};
+const names=Object.keys(BUILDS);
+const hs=(x,z)=>{const s=Math.sin(x*127.1+z*311.7+seed)*43758.5;return s-fl(s)};
+function noise(x,z,f){x/=f;z/=f;const a=fl(x),b=fl(z),u=(x-a)**2*(3-2*(x-a)),v=(z-b)**2*(3-2*(z-b));return(hs(a,b)*(1-u)+hs(a+1,b)*u)*(1-v)+(hs(a,b+1)*(1-u)+hs(a+1,b+1)*u)*v}
+// name, base height, relief, top, under, tree, tree density
+const BIO=[["Oakwood",23,10,1,2,"Tree",.035],["Dune sea",22,8,I.Sand,I.Sandstone,"Cactus",.006],["Frostpine woods",24,12,I.Snow,2,"Pine",.025],["Craggs",30,34,3,3,"Pine",.003],
+["Paleleaf wood",23,9,1,2,"Pale",.028],["Tangle jungle",23,12,1,2,"Jungle",.055],["Meadow",23,5,1,2,"Tree",.003],["Mire",20,4,I.Mud,I.Mud,"Willow",.014],
+["Painted mesa",29,20,I["Red sand"],I["Rust clay"],"Cactus",.002],["Capshroom vale",23,7,I["Spore soil"],2,"Shroom",.008],["Petal grove",24,9,1,2,"Blossom",.02],["Frozen flats",21,5,I.Snow,2,"Spike",.004]];
+const biome=(x,z)=>{const i=Math.max(0,Math.min(3,fl((x+noise(x,z,22)*24-12)/(over.S/4)))),j=Math.max(0,Math.min(2,fl((z+noise(z,x,22)*24-12)/(over.S/3))));return BIO[j*4+i]};
+let building=false,htc=new Uint8Array(0);
+function ht(x,z){if(!building||x<0||z<0||x>=over.S||z>=over.S)return ht0(x,z);return htc[x*over.S+z]||=ht0(x,z)}
+function ht0(x,z){let b=0,a=0;for(const[i,k]of[[0,0],[9,0],[-9,0],[0,9],[0,-9]]){const q=biome(x+i,z+k);b+=q[1]/5;a+=q[2]/5}return Math.max(6,Math.min(44,fl(b+(noise(x,z,36)-.5)*a*1.4+noise(x+99,z,13)*4-2)))}
+function ore(y){const r=rnd();return r<.03?6:r<.045&&y<26?7:r<.05&&y<18?10:r<.056&&y<16?8:r<.062&&y<13?9:r<.066&&y<22?11:r<.0675&&y<10&&ver<6?12:3}
+function worm(n,len){for(let i=0;i<n;i++){let x=rnd()*W.S,y=4+rnd()*14,z=rnd()*W.S,a=rnd()*7;for(let j=0;j<len;j++){a+=rnd()-.5;x+=Math.cos(a);z+=Math.sin(a);y+=rnd()-.5;box(fl(x),fl(y),fl(z),3,3,3,0)}}}
+function ground(x,z){let y=H-1;while(y>0&&!get(x,y,z))y--;return y+1}
+function generate(){building=true;htc=new Uint8Array(over.S*over.S);
+ const S=W.S,o=S/2-128,k3=S/256;
+ for(let x=0;x<S;x++)for(let z=0;z<S;z++){const h=ht(x,z);const q=biome(x,z),mesa=q[0]=="Painted mesa",top=h>38?I.Snow:h<=SEA&&q[3]==1?I.Sand:q[3];
+  for(let y=0;y<h;y++)
+  for(let y=0;y<h;y++)W.d[(x*S+z)*H+y]=mesa&&y>18&&y<h-1?[I["Rust clay"],I["Ochre clay"],I["Cream clay"]][fl(y/2)%3]:y==h-1?top:y>h-4?q[4]:ore(y);
+  if(q[0]=="Frozen flats"&&h<SEA)W.d[(x*S+z)*H+SEA-1]=I.Ice}
+ worm(fl(70*k3*k3),60);
+ for(let i=0;i<220*k3*k3;i++){const x=fl(rnd()*(S-8))+2,z=fl(rnd()*(S-8))+2;box(x,4,z,4,1,4,I.Lava);box(x,5,z,4,3,4,0)}
+ const dry=(x,z)=>ground(x,z)>SEA+1;
+ const used=[];
+ const plant=()=>{ for(let x=3;x<S-3;x++)for(let z=3;z<S-3;z++){const q=biome(x,z),y=ground(x,z);if(ver>3&&(y!=ht(x,z)||used.some(([a,c,r])=>Math.abs(x-a)<r&&Math.abs(z-c)<r)))continue;if(rnd()<q[6]&&y>SEA+(q[0]=="Mire"?0:1)&&get(x,y-1,z)==q[3])BUILDS[q[5]](x,y,z);else if(q[0]=="Meadow"&&rnd()<.002)set(x,y,z,rnd()<.5?I.Pumpkin:I.Melon)}};
+ if(ver<4)plant();
+ const spread=(n,fn,where)=>{for(let i=0,t=0;i<(ver>4?Math.ceil(n/3):n*(k3>1?2:1))&&t<(ver<2?500:6000);t++){const x=fl(rnd()*(S-36))+18,z=fl(rnd()*(S-36))+18;if(dry(x,z)&&(ver<2||!where||where.includes(biome(x,z)[0]))){let y=ground(x,z);
+   if(ver>3){y=ht(x,z);const R=where&&where[0]=="Dune sea"?8:5,tol=where&&where[0]=="Craggs"?3:2;let flat=y>SEA+1&&!used.some(([a,c,r])=>Math.abs(x-a)<r+R+(ver>4?60:0)&&Math.abs(z-c)<r+R+(ver>4?60:0));
+    for(let a=-R;a<=R&&flat;a++)for(let c=-R;c<=R;c++)if(Math.abs(ht(x+a,z+c)-y)>tol){flat=false;break}
+    if(!flat)continue;const top=get(x,y-1,z);for(let a=-R;a<=R;a++)for(let c=-R;c<=R;c++){for(let j=ht(x+a,z+c);j<y;j++)set(x+a,j,z+c,top);box(x+a,y,z+c,1,14,1,0)}
+    used.push([x,z,where&&where[0]=="Meadow"?18:R+4])}
+   fn(x,y,z);i++}}};
+ spread(7,(x,y,z)=>{for(let i=0;i<5;i++){const a=x+(i%3)*11-11,c=z+fl(i/3)*12-6,b=ht(a,c);box(a-3,b-4,c-3,7,4,7,2);box(a-4,b,c-4,9,10,9,0);BUILDS.House(a,b,c)}},["Meadow","Oakwood","Petal grove","Paleleaf wood"]);
+ spread(6,BUILDS.Tower,["Craggs","Painted mesa"]);spread(4,BUILDS.Temple,["Dune sea"]);
+ if(ver>1){spread(4,BUILDS.Igloo,["Frozen flats","Frostpine woods"]);spread(4,BUILDS.Hut,["Mire"]);spread(4,BUILDS.Ruin,["Tangle jungle"]);spread(4,BUILDS.Shroom,["Capshroom vale"])}
+ if(ver>3)plant();
+ for(let i=0;i<10;i++){const x=20+fl(rnd()*(S-46)),z=20+fl(rnd()*(S-46));box(x,5,z,9,6,9,18,1);box(x+3,6,z+3,3,1,3,8);set(x+4,7,z+4,12);set(x+4,9,z+4,5);chest(x+2,6,z+2,"vault")}
+ W=ember;
+ for(let x=0;x<128;x++)for(let z=0;z<128;z++){const h=fl(8+noise(x,z,14)*16);for(let y=0;y<h;y++)W.d[(x*128+z)*H+y]=y<14&&(y<8?rnd():hs(x+y*7,z+y*13))<.07?14:13;if(rnd()<.004)box(x,h,z,1,4+fl(rnd()*9),1,13);if(rnd()<.002)set(x,h,z,5)}
+ for(const w of[[64,60],[128,132]]){W=w[0]==64?ember:over;const[x,z]=w,y=Math.max(ground(x,z),SEA+2);box(x-3,y-1,z-3,7,1,7,3);box(x-3,y,z-3,7,8,7,0);if(W==ember)BUILDS.Portal(x,y,z)}
+ W=ember;{const y=Math.max(ground(100,30),10),k=I.Brick;fy=y;for(let i=0;i<25;i++){const x=fl(rnd()*120)+2,z=fl(rnd()*120)+2;box(x,ground(x,z)-1,z,4,1,4,I.Lava)}box(88,y-1,18,25,11,25,k,1);box(99,y,42,3,4,1,0);chest(92,y,22,"fort");for(const[a,c]of[[88,18],[108,18],[88,38],[108,38]])box(a,y-1,c,5,17,5,k,1);box(98,y,28,5,1,5,k);for(let j=0;j<y;j++)box(99,j,43+y-j,3,1,1,k)}
+ W=voidw;{const isle=(x,z,r,y)=>{for(let a=-r;a<=r;a++)for(let c=-r;c<=r;c++){const d=Math.hypot(a,c);if(d<r)box(x+a,y-fl((r-d)/2),z+c,1,fl((r-d)/2)+1,1,I.Marble)}};isle(64,64,22,20);isle(104,104,12,26);box(103,27,103,3,1,3,I.Basalt);set(104,28,104,I["Skysail cache"]);for(let i=0;i<7;i++){const a=rnd()*7,x=fl(64+Math.cos(a)*16),z=fl(64+Math.sin(a)*16);box(x,21,z,2,6+fl(rnd()*10),2,I.Basalt)}box(52,20,56,5,6,1,I.Nightglass);box(53,21,56,3,4,1,V);voidw.dirty.clear()}
+ W=over;const sy=Math.max(ground(128+o,132+o),SEA+2);box(122+o,sy-3,133+o,13,3,10,2);box(122+o,sy,133+o,13,14,10,0);
+ for(const w of[over,ember])for(let x=0;x<w.S;x++)for(let z=0;z<w.S;z++){const i=(x*w.S+z)*H;w.d[i]=w.d[i+1]=I.Bedrock}
+ if(ver==6){const cell=over.S/27;for(let i=0;i<700;i++){const x=fl((i%27+.2+rnd()*.6)*cell),z=fl((fl(i/27)+.2+rnd()*.6)*cell),y=2+fl(rnd()*8);over.d[(x*over.S+z)*H+y]=I.Diamond}}
+ if(ver>6){const cell=over.S/15,OFF=[[0,0,0],[1,0,0],[0,1,0],[0,0,1],[1,0,1]];for(let i=0;i<225;i++){const x=fl((i%15+.2+rnd()*.6)*cell),z=fl((fl(i/15)+.2+rnd()*.6)*cell),y=2+fl(rnd()*7),n=[2,3,4,3][i%4]+(i%9==0?1:0);for(const[a,b,c]of OFF.slice(0,n))over.d[((x+a)*over.S+z+c)*H+y+b]=I.Diamond}}
+ building=false;htc=new Uint8Array(0);
+ over.dirty.clear();ember.dirty.clear();
+}
+const R=new THREE.WebGLRenderer({antialias:true,alpha:true});R.setPixelRatio(Math.min(devicePixelRatio,1.5));document.body.prepend(R.domElement);
+const scene=new THREE.Scene();scene.fog=new THREE.Fog(0,40,100);
+const cam=new THREE.PerspectiveCamera(72,1,.05,300);cam.rotation.order="YXZ";
+onresize=()=>{R.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()};onresize();
+const water=new THREE.Mesh(new THREE.PlaneGeometry(256,256),new THREE.MeshBasicMaterial({color:0x3a8fd0,transparent:true,opacity:.6,side:2}));water.rotation.x=-Math.PI/2;water.position.set(128,SEA-.15,128);scene.add(water);
+const SHAPE={};
+const shape=(n,...b)=>SHAPE[I[n]]=b;
+shape("Bed",[0,.15,0,1,.3,1],[0,.45,.7,1,.15,.3],[0,0,0,.15,.15,.15],[.85,0,0,.15,.15,.15],[0,0,.85,.15,.15,.15],[.85,0,.85,.15,.15,.15],[0,.15,.92,1,.7,.08]);
+shape("Stairs",[0,0,0,1,.5,1],[0,.5,.5,1,.5,.5]);
+shape("Large chest",[0,0,.1,1,.75,.8],[.4,.45,.04,.2,.2,.06]);
+shape("Sofa",[0,0,0,1,.4,1],[0,.4,.72,1,.55,.28],[0,.4,0,.15,.25,.72],[.85,.4,0,.15,.25,.72]);
+shape("TV",[.2,0,.55,.6,.08,.3],[.45,.08,.65,.1,.15,.1],[0,.23,.64,1,.65,.1]);
+shape("Table",[0,.75,0,1,.12,1],[.08,0,.08,.12,.75,.12],[.8,0,.08,.12,.75,.12],[.08,0,.8,.12,.75,.12],[.8,0,.8,.12,.75,.12]);
+shape("Chair",[.15,.45,.15,.7,.1,.7],[.15,.55,.75,.7,.5,.1],[.15,0,.15,.1,.45,.1],[.75,0,.15,.1,.45,.1],[.15,0,.75,.1,.45,.1],[.75,0,.75,.1,.45,.1]);
+shape("Rug",[0,0,0,1,.07,1]);
+shape("Potted plant",[.3,0,.3,.4,.35,.4],[.45,.35,.45,.1,.3,.1],[.2,.6,.2,.6,.35,.6]);
+const DIR=[[0,1],[1,0],[0,-1],[-1,0]];
+function facing(x,y,z,t){const full=(a,b,c)=>{const n=get(a,b,c);return n&&!SHAPE[n]&&n!=I.Water};
+ if(t==I.Stairs)for(let r=0;r<4;r++){const n=get(x+DIR[r][0],y+1,z+DIR[r][1]);if(n==t||full(x+DIR[r][0],y+1,z+DIR[r][1]))return r}
+ for(let r=0;r<4;r++)if(full(x+DIR[r][0],y,z+DIR[r][1]))return r;return 0}
+const turn=([x,y,z,w,h,d],r)=>r==1?[z,y,x,d,h,w]:r==2?[x,y,1-z-d,w,h,d]:r==3?[1-z-d,y,x,d,h,w]:[x,y,z,w,h,d];
+const FACES=[[1,0,0,.8,[1,0,1, 1,0,0, 1,1,1, 1,1,0]],[-1,0,0,.8,[0,0,0, 0,0,1, 0,1,0, 0,1,1]],[0,1,0,1,[0,1,1, 1,1,1, 0,1,0, 1,1,0]],[0,-1,0,.5,[0,0,0, 1,0,0, 0,0,1, 1,0,1]],[0,0,1,.68,[0,0,1, 1,0,1, 0,1,1, 1,1,1]],[0,0,-1,.68,[1,0,0, 0,0,0, 1,1,0, 0,1,0]]];
+function mesh(cx,cz){
+ const key=cx+","+cz,old=W.ch.get(key);if(old){scene.remove(old);old.geometry.dispose()}
+ const p=[],c=[],u=[],ix=[];
+ for(let x=cx*16;x<cx*16+16;x++)for(let z=cz*16;z<cz*16+16;z++)for(let y=0;y<H;y++){const t=get(x,y,z);if(!t)continue;
+  if(SHAPE[t]){const r=facing(x,y,z,t);for(const box_ of SHAPE[t]){const[bx,by,bz,bw,bh,bd]=turn(box_,r);for(const[,,,s,v]of FACES){const i=p.length/3;for(let k=0;k<4;k++){p.push(x+bx+v[k*3]*bw,y+by+v[k*3+1]*bh,z+bz+v[k*3+2]*bd);c.push(s,s,s);u.push((t+(k%2?.98:.02))/N,.5+(k>1?.49:.01))}ix.push(i,i+1,i+2,i+2,i+1,i+3)}}continue}
+  for(const[a,b,d,s,v]of FACES){const n=get(x+a,y+b,z+d);if(n&&!SHAPE[n]&&!((n==20||n==P||n==I.Water)&&n!=t))continue;const i=p.length/3;
+   const ao=[],glow=t==I.Lamp||t==I.Lava;
+   for(let k=0;k<4;k++){p.push(x+v[k*3],y+v[k*3+1],z+v[k*3+2]);
+    const o=[x+a,y+b,z+d],e=[a,b,d],ax=[0,1,2].filter(q=>!e[q]),dir=ax.map(q=>v[k*3+q]*2-1),occ=(m,n)=>{const q=[...o];q[ax[0]]+=m;q[ax[1]]+=n;const t2=get(...q);return t2&&!SHAPE[t2]&&t2!=I.Water&&t2!=20&&t2!=P?1:0};
+    const s1=occ(dir[0],0),s2=occ(0,dir[1]),lv=s1&&s2?0:3-s1-s2-occ(dir[0],dir[1]);ao.push(lv);
+    const f=glow?1.1:s*(.52+lv*.16);c.push(f,f,f*(b>0||glow?1:1.04));u.push((t+(k%2?.98:.02))/N,(b>0?0:.5)+(k>1?.49:.01))}
+   ao[0]+ao[3]>ao[1]+ao[2]?ix.push(i,i+1,i+3,i,i+3,i+2):ix.push(i,i+1,i+2,i+2,i+1,i+3)}}
+ const q=new THREE.BufferGeometry();q.setAttribute("position",new THREE.Float32BufferAttribute(p,3));q.setAttribute("color",new THREE.Float32BufferAttribute(c,3));q.setAttribute("uv",new THREE.Float32BufferAttribute(u,2));q.setIndex(ix);q.computeBoundingSphere();
+ const m=new THREE.Mesh(q,mat);W.ch.set(key,m);scene.add(m);W.dirty.delete(key)
+}
+function stream(){
+ const px=fl(pos.x/16),pz=fl(pos.z/16),n=W.S/16;let budget=3;
+ for(const k of[...W.dirty]){if(W.ch.has(k))mesh(...k.split(",").map(Number));else W.dirty.delete(k)}
+ for(let r=0;r<=6;r++)for(let x=px-r;x<=px+r;x++)for(let z=pz-r;z<=pz+r;z++)if(budget&&x>=0&&z>=0&&x<n&&z<n&&!W.ch.has(x+","+z)){mesh(x,z);budget--}
+ for(const[k,m]of W.ch){const[x,z]=k.split(",").map(Number);m.visible=Math.abs(x-px)<7&&Math.abs(z-pz)<7;if(Math.abs(x-px)>10||Math.abs(z-pz)>10){scene.remove(m);m.geometry.dispose();W.ch.delete(k)}}
+}
+const pos=new THREE.Vector3(),keys={},inv=new Array(N).fill(0);
+let sel=1,yaw=0,pitch=-.15,vy=0,on=false,creative=false,fly=false,brush=1,kind=0,night=false,cool=0;
+const solid=(x,y,z)=>{const t=get(fl(x),fl(y),fl(z));return t&&t!=P&&t!=V&&t!=I.Water};
+function hits(p){for(const a of[-.3,.3])for(const b of[-.3,.3])for(const c of[0,.9,1.7])if(solid(p.x+a,p.y+c,p.z+b))return true;return false}
+const clouds=new THREE.Group(),cm=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.75,fog:false});
+for(let i=0;i<45;i++){const g2=new THREE.Group();for(let j=0;j<3;j++){const m=new THREE.Mesh(new THREE.BoxGeometry(8+Math.random()*10,2,5+Math.random()*7),cm);m.position.set(j*6,Math.random(),Math.random()*5);g2.add(m)}g2.position.set(Math.random()*500-60,68+Math.random()*8,Math.random()*500-60);clouds.add(g2)}scene.add(clouds);
+const orb=new THREE.Mesh(new THREE.SphereGeometry(9,20,14),new THREE.MeshBasicMaterial({fog:false}));scene.add(orb);
+const mark=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.01,1.01,1.01)),new THREE.LineBasicMaterial({color:0x111111}));scene.add(mark);
+const wc=document.createElement("canvas");wc.width=wc.height=64;{const q=wc.getContext("2d");q.fillStyle="#fff";q.fillRect(0,0,64,64);q.fillStyle="#b4d8ff";for(let i=0;i<60;i++)q.fillRect(Math.random()*56,Math.random()*62,8,2)}
+const wt=new THREE.CanvasTexture(wc);wt.wrapS=wt.wrapT=THREE.RepeatWrapping;wt.repeat.set(48,48);water.material.map=wt;
+function scenery(dt,now){for(const g2 of clouds.children){g2.position.x+=dt*1.2;if(g2.position.x>450)g2.position.x=-70}
+ wt.offset.set(now*.000015,Math.sin(now*.0006)*.04);water.position.y=SEA-.16+Math.sin(now*.0012)*.04;
+ orb.position.set(pos.x+90,pos.y+95,pos.z-170);const h=aim();mark.visible=!!h;if(h)mark.position.set(h.b[0]+.5,h.b[1]+.5,h.b[2]+.5)}
+function sky(){const c=W==voidw?0x0b0620:W==ember?0x4a1014:night?0x171640:0xa9c8f0;scene.fog.color.set(c);const top=W==voidw?"#02010a":W==ember?"#14030a":night?"#050620":"#3f7fe0",hz="#"+c.toString(16).padStart(6,"0");
+ R.domElement.style.background=`linear-gradient(${top},${hz} 70%)`;clouds.visible=W==over;orb.visible=W!=ember;orb.material.color.set(W==voidw?0xc9a6ff:night?0xe8edff:0xfff1a8);mat.color.set(night&&W==over?0x6670a8:0xffffff);water.visible=W==over}
+let bed=null;
+function home(){if(bed&&W==over&&get(...bed)==I.Bed){pos.set(bed[0]+.5,bed[1]+1.05,bed[2]+.5);vy=0;cool=1;return}const x=W.S/2,z=W==over?136+W.S/2-128:66;pos.set(x+.5,ground(x,z)+.1,z+.5);yaw=0;vy=0;cool=1}
+function travel(t){for(const m of W.ch.values())scene.remove(m);W.ch.clear();clearMobs();flows=[];W=t==V?(W==voidw?over:voidw):(W==over?ember:over);home();sky();hud()}
+function hud(){
+ if(!$("book").hidden)book();
+ $("info").textContent=W==over?biome(pos.x,pos.z)[0]:W==ember?"Emberdeep":"Starvoid";
+ $("mode").textContent=creative?"Creative (G)":"Survival (G)";$("fly").textContent="Fly "+(fly?"on":"off")+" (V)";
+ $("brush").textContent="Brush "+brush+" (B)";$("kind").textContent=names[kind]+" ▾";
+ for(const id of["fly","brush","kind","stamp"])$(id).hidden=!creative;
+ $("bar").innerHTML=B.map((b,i)=>i&&i!=P&&(creative||inv[i]||i==sel)?`<button class="${i==sel?"on":""}" data-i="${i}"><i style="background:url(${icons}) -${32*i}px 0/${32*N}px 64px"></i>${b[0]}${creative?"":" "+inv[i]}</button>`:"").join("")
+}
+function aim(){const d=cam.getWorldDirection(new THREE.Vector3()),p=cam.position.clone();let prev;for(let i=0;i<(creative?600:120);i++){p.addScaledVector(d,.05);const b=[fl(p.x),fl(p.y),fl(p.z)];if(inside(...b)&&get(...b)&&get(...b)!=I.Water)return{b,prev};prev=b}}
+let tier=0,sticks=0;
+const TOOLS=["Bare hands","Wood pickaxe","Stone pickaxe","Iron pickaxe","Diamond pickaxe","Cinderite pickaxe"];
+const NEED={Stone:1,Coal:1,Cobble:1,Iron:2,Lapis:2,Gold:3,Sparkstone:3,Emerald:3,Diamond:3,Cinderite:4,Nightglass:4};
+const RC=[["Planks",4,{Timber:1}],["Planks",4,{"Pale log":1}],["Stick",4,{Planks:2}],[TOOLS[1],1,{Planks:3,Stick:2}],[TOOLS[2],1,{Stone:3,Stick:2}],[TOOLS[3],1,{Iron:3,Stick:2}],[TOOLS[4],1,{Diamond:3,Stick:2}],[TOOLS[5],1,{Cinderite:1,Diamond:2}],["Lamp",4,{Coal:1,Stick:1}],["Glass",2,{Sand:2,Coal:1}],["Brick",2,{Dirt:2,Coal:1}],["Cobble",1,{Stone:1}],["Bookshelf",1,{Planks:6}],["Marble",2,{Stone:2,Sand:2}]];
+const ARM=["No armour","Iron armour","Diamond armour","Cinderite armour"];
+RC.push([ARM[1],1,{Iron:6}],[ARM[2],1,{Diamond:6}],[ARM[3],1,{Cinderite:2,Diamond:2}]);
+RC.push(["Chest",1,{Planks:8}],["Bucket",1,{Iron:3}],["Ember gate",1,{Nightglass:10}],["Star gate",1,{"Void shard":8}]);
+let flows=[],ft=0,bucket=0,armour=0,hp=20,food=0,clock=0,regen=0,mobs=[],shots=[];
+const have=n=>I[n]!==undefined?inv[I[n]]:n=="Stick"?sticks:stash[n]||0;
+const can=r=>{const t=TOOLS.indexOf(r[0]);const a=ARM.indexOf(r[0]);return!(r[0]=="Bucket"&&bucket)&&!gear[r[0]]&&(t<0||t>tier)&&(a<0||a>armour)&&Object.entries(r[2]).every(([n,q])=>have(n)>=q)};
+function make(r){if(!can(r))return;for(const[n,q]of Object.entries(r[2]))I[n]!==undefined?inv[I[n]]-=q:n=="Stick"?sticks-=q:stash[n]-=q;const t=TOOLS.indexOf(r[0]);const a=ARM.indexOf(r[0]);if(GEAR.includes(r[0]))gear[r[0]]=true;else if(r[0]=="Arrow")arrows+=r[1];else if(r[0]=="Air blast")stash[r[0]]=(stash[r[0]]||0)+r[1];else if(r[3]&&I[r[0]]===undefined)stash[r[0]]=(stash[r[0]]||0)+r[1];else if(r[0]=="Bucket")bucket=1;else if(r[0].endsWith(" gate")){const x=fl(pos.x),z=fl(pos.z)-4,y=fl(pos.y)-1;box(x-2,y,z,5,6,1,I.Nightglass);box(x-1,y+1,z,3,4,1,r[0]=="Star gate"?V:P);$("book").hidden=true}else if(a>0)armour=a;else if(t>0)tier=t;else if(r[0]=="Stick")sticks+=r[1];else inv[I[r[0]]]+=r[1];$("msg").textContent="Crafted "+r[0]}
+const EMO={"Air blast":"💨","Sharpness book":"📘","Diamond block":"💠","Enchanted book":"📕",Mace:"🔨",Spear:"🔱",Stick:"🥢",Sword:"🗡️",Shield:"🛡️",Bow:"🏹",Arrow:"➶",Boat:"⛵",Lead:"🪢",Bucket:"🪣","Ember gate":"🌀","Star gate":"🌟","Iron ingot":"🔩","Iron nugget":"🔘","Iron block":"🧱",TNT:"🧨","Assault rifle":"🔫",SMG:"🔫",Sniper:"🎯","Rocket launcher":"🚀",RPG:"🚀","Rifle rounds":"📦","SMG rounds":"📦","Sniper rounds":"📦",Rockets:"🧨","RPG shells":"💣"};
+const pic=n=>I[n]!==undefined?`<i style="display:inline-block;width:20px;height:20px;vertical-align:middle;image-rendering:pixelated;background:url(${icons}) -${20*I[n]}px 0/${20*N}px 40px"></i>`:n.endsWith("pickaxe")?"⛏️":n.endsWith("armour")?"🦺":EMO[n]||"";
+function book(){$("book").innerHTML=`<b>Crafting</b><p>Holding: ${TOOLS[tier]}. Wearing: ${ARM[armour]}. Sticks: ${sticks}.${creative?" Press G for survival to gather materials.":""}</p>`+RC.map((r,i)=>!!r[3]!=tableOpen?"":`<button data-r="${i}" ${can(r)?"":"disabled style=\"opacity:.45\""}>${pic(r[0])} <b>${r[1]} × ${r[0]}</b><br>needs ${Object.entries(r[2]).map(([n,q])=>q+" "+pic(n)+" "+n).join(", ")}</button> `).join("")+"<p>Press C to close.</p>"}
+$("book").onclick=e=>{const b=e.target.closest("button");if(b){make(RC[b.dataset.r]);hud()}};
+const basic=c=>new THREE.MeshBasicMaterial({color:c});
+function part(g,c,w,h,d,x,y,z,ball){const m=new THREE.Mesh(ball?new THREE.IcosahedronGeometry(w,0):new THREE.BoxGeometry(w,h,d),basic(c));m.position.set(x,y,z);g.add(m)}
+function addMob(type,x,y,z){const g=new THREE.Group();
+ if(type=="sentinel")g.scale.setScalar(1.25);if(type=="boss")g.scale.setScalar(3);
+ if(type=="archer"||type=="sentinel"||type=="boss"){part(g,0xe9e2cf,.1,.7,.1,-.14,.35,0);part(g,0xe9e2cf,.1,.7,.1,.14,.35,0);for(let i=0;i<3;i++)part(g,0xe9e2cf,.5,.1,.2,0,.8+i*.2,0);part(g,0xd8ccb0,.3,0,0,0,1.6,0,1);part(g,0x9b30ff,.08,.08,.05,-.1,1.62,.26);part(g,0x9b30ff,.08,.08,.05,.1,1.62,.26);part(g,0x6b4020,.06,1,.06,.38,1,.2)}
+ else if(type=="shambler"){part(g,0x3d4a6b,.2,.7,.25,-.15,.35,0);part(g,0x3d4a6b,.2,.7,.25,.15,.35,0);part(g,0x7a8f5a,.6,.7,.35,0,1.05,0);part(g,0x9aae72,.35,0,0,0,1.65,.05,1);part(g,0x7a8f5a,.14,.14,.7,-.4,1.2,.35);part(g,0x7a8f5a,.14,.14,.7,.4,1.2,.35);part(g,0xffd23f,.07,.07,.05,-.1,1.7,.36);part(g,0xffd23f,.07,.07,.05,.1,1.7,.36)}
+ else if(type=="skitter"){part(g,0x2e2438,.45,0,0,0,.55,-.2,1);part(g,0x3d304a,.28,0,0,0,.5,.3,1);for(const a of[-.6,.6])for(const c of[-.4,-.1,.2,.45])part(g,0x2e2438,.55,.08,.08,a,.35,c);part(g,0xff3b55,.07,.07,.05,-.1,.55,.56);part(g,0xff3b55,.07,.07,.05,.1,.55,.56)}
+ else if(type=="wraith"){part(g,0x141018,.45,0,0,0,1.6,0,1);part(g,0x57ffc8,.12,.3,.05,0,1.65,.42);for(let i=0;i<5;i++){const a=i*1.26;part(g,0x3a2a52,.18,.6,.18,Math.cos(a)*.7,1.1+(i%2)*.5,Math.sin(a)*.7)}}
+ else if(type=="listener"){g.scale.setScalar(1.7);part(g,0x8d8478,.25,.6,.3,-.22,.3,0);part(g,0x8d8478,.25,.6,.3,.22,.3,0);part(g,0x5e574f,.85,.75,.5,0,.98,0);part(g,0x8d8478,.5,.35,.45,0,1.5,.08);for(const a of[-.55,.55]){part(g,0x8d8478,.22,.95,.25,a,.85,.05);part(g,0xffa53a,.07,.55,.3,a*.62,1.75,0)}part(g,0xffa53a,.22,.22,.05,0,1.05,.28)}
+ else if(type=="puff"){part(g,0xf0701e,.55,0,0,0,.6,0,1);for(const[a,b,c]of[[.6,0,0],[-.6,0,0],[0,.6,0],[0,0,-.6]])part(g,0xffe04a,.16,0,0,a,.6+b,c,1);part(g,0x2a1030,.14,.18,.05,-.18,.72,.5);part(g,0x2a1030,.14,.18,.05,.18,.72,.5)}
+ else{const c=type=="woolly"?0xf3eee6:0xe79a8f;part(g,c,.6,.55,.9,0,.65,0);part(g,type=="woolly"?0x4a3b35:c,.4,.4,.35,0,.95,.55);for(const a of[-.2,.2])for(const b of[-.3,.3])part(g,0x4a3b35,.14,.4,.14,a,.2,b)}
+ g.position.set(x,y,z);scene.add(g);mobs.push({g,type,hp:type=="archer"?10:type=="puff"?8:6,vy:0,cd:2,fuse:0,a:rnd()*7,bad:type!="woolly"&&type!="snorter"});const m=mobs[mobs.length-1];if(type=="sentinel")m.hp=16;if(type=="wraith")m.hp=60;if(type=="listener")m.hp=150;if(type=="boss")m.hp=130}
+function drop(m){scene.remove(m.g);mobs=mobs.filter(q=>q!=m)}
+function clearMobs(){mobs.forEach(m=>scene.remove(m.g));shots.forEach(q=>scene.remove(q.m));mobs=[];shots=[]}
+function spawn(){const no=t=>!mobs.some(m=>m.type==t);
+ if(W==ember&&Math.hypot(pos.x-100,pos.z-30)<30&&no("sentinel"))addMob("sentinel",100.5,fy,30.5);
+ if(W==ember&&pos.x>88&&pos.x<113&&pos.z>18&&pos.z<43&&mobs.filter(m=>m.type=="wraith").length<2&&rnd()<.25){const x=90+rnd()*21,z=20+rnd()*21;if(!solid(x,fy,z)&&!solid(x,fy+1,z)){addMob("wraith",x,fy,z);say("A Gloom wraith appears")}}
+ if(W==voidw&&!won&&Math.hypot(pos.x-104,pos.z-104)<30&&no("boss")){addMob("boss",101.5,26,101.5);$("msg").textContent="The Star Guardian wakes"}
+ if(W==over&&pos.y<14&&no("listener")&&rnd()<.12)for(let i=0;i<60;i++){const x=fl(pos.x+rnd()*24-12),z=fl(pos.z+rnd()*24-12),y=fl(pos.y+rnd()*5-2);if(Math.hypot(x-pos.x,z-pos.z)>6&&y>1&&solid(x,y-1,z)&&!get(x,y,z)&&!get(x,y+1,z)&&!get(x,y+2,z)){addMob("listener",x+.5,y,z+.5);say("Something below is listening");break}}
+ const bad=rnd()<.6;if(mobs.filter(m=>m.bad==bad).length>=(bad?7:8))return;
+ for(let i=0;i<30;i++){const a=rnd()*7,r=8+rnd()*20,x=fl(pos.x+Math.cos(a)*r),z=fl(pos.z+Math.sin(a)*r);if(x<1||z<1||x>=W.S-1||z>=W.S-1)continue;const top=ground(x,z);let y=top;
+  if(bad&&!(night||W==ember)){y=fl(pos.y+rnd()*16-10);if(y<2||y>top-4)continue}
+  if(!solid(x,y-1,z)||get(x,y,z)||get(x,y+1,z)||(W==over&&y<SEA))continue;
+  addMob(bad?["archer","puff","shambler","skitter"][fl(rnd()*4)]:(rnd()<.5?"woolly":"snorter"),x+.5,y,z+.5);return}}
+function hurt(n,from){if(creative)return;oof();pop(cam.getWorldDirection(new THREE.Vector3()).multiplyScalar(2).add(cam.position),"-"+Math.ceil(n),"#ff6070");
+ if(from){const dx=pos.x-from.x,dz=pos.z-from.z,l=Math.hypot(dx,dz)||1;kx=dx/l*9;kz=dz/l*9;vy=Math.max(vy,5)}hp-=Math.ceil(n*(1-armour*.22)*(gear.Shield?.6:1));if(hp<=0){hp=20;clearMobs();home();$("msg").textContent="You were knocked out and woke at the start"}}
+function boom(m){const p=m.g.position,x=fl(p.x),y=fl(p.y),z=fl(p.z);for(let a=-2;a<=2;a++)for(let b=-2;b<=2;b++)for(let c=-2;c<=2;c++)if(a*a+b*b+c*c<6&&get(x+a,y+b,z+c)!=P)set(x+a,y+b,z+c,0);if(p.distanceTo(pos)<4)hurt(9,p);drop(m)}
+function strike(){const d=cam.getWorldDirection(new THREE.Vector3());for(const m of mobs){const v=m.g.position.clone();const k=m.g.scale.x;v.y+=.8*k;v.sub(cam.position);const t=v.dot(d);if(t>0&&t<4+k+(has("Spear")?3:0)&&v.addScaledVector(d,-t).length()<.8*k){wound(m,2+tier*2+Math.max(has("Sword")?5:0,has("Spear")?(run||keys.ShiftLeft?9:4):0,has("Mace")&&vy<-6?fl(-vy*3):0));return true}}return false}
+const GUNS={Bow:{d:5,wait:.8,ammo:"Arrow",range:35},"SMG":{d:3,wait:.1,ammo:"SMG rounds",range:30},"Assault rifle":{d:6,wait:.18,ammo:"Rifle rounds",range:50},"Sniper":{d:10,wait:1.2,ammo:"Sniper rounds",range:90},"Rocket launcher":{d:20,wait:1.2,ammo:"Rockets",range:60,splash:3},"RPG":{d:40,wait:2,ammo:"RPG shells",range:60,splash:5}};
+const GEAR=["Sword","Mace","Spear","Shield","Boat","Lead",...Object.keys(GUNS)];
+let gear={},arrows=0,stash={},wep=0,tableOpen=false,boating=false,reload=0;
+for(const n of["Coal","Gold","Diamond","Emerald","Lapis","Sparkstone","Cinderite"])RC.push([n+" block",1,{[n]:9}],[n,9,{[n+" block"]:1}]);
+RC.push(["Bed",1,{"White wool":3,Planks:3}],["Stairs",4,{Planks:6}],["Large chest",1,{Planks:16}],["Sofa",1,{"White wool":3,Planks:2}],["TV",1,{Glass:2,Iron:2,Sparkstone:1}],["Table",1,{Planks:4}],["Chair",1,{Planks:3}],["Rug",3,{"White wool":2}],["Potted plant",1,{Dirt:2,Leaves:2}]);
+for(const[c,m]of[["Red","Red cap"],["Orange","Pumpkin"],["Yellow","Sand"],["Green","Leaves"],["Blue","Lapis"],["Purple","Petals"],["Black","Coal"]])RC.push([c+" wool",1,{"White wool":1,[m]:1}]);
+RC.push(["Air blast",8,{Coal:1,Stick:1}],["Mace",1,{Cinderite:7,Diamond:1,"Enchanted book":1}],["Spear",1,{Cinderite:7,"Diamond block":2,"Sharpness book":1}],["Sword",1,{Iron:2,Stick:1}],["Shield",1,{Planks:6,Iron:1}],["Bow",1,{Stick:3}],["Arrow",8,{Stick:2,Stone:1}],["Boat",1,{Planks:5}],["Lead",1,{Stick:2,Leaves:3}],["Gun table",1,{Cinderite:3,Diamond:4}]);
+RC.push(["Iron ingot",1,{Iron:1,Coal:1},1],["Iron nugget",9,{"Iron ingot":1},1],["Iron block",1,{"Iron ingot":9},1],["Iron ingot",9,{"Iron block":1},1],["TNT",2,{Sand:4,Coal:2},1],
+["Assault rifle",1,{"Iron ingot":6,Planks:2},1],["SMG",1,{"Iron ingot":4,"Iron nugget":6},1],["Sniper",1,{"Iron block":2,Diamond:1},1],["Rocket launcher",1,{"Iron block":2,TNT:2},1],["RPG",1,{"Iron block":2,TNT:4},1],
+["Rifle rounds",30,{"Iron ingot":2},1],["SMG rounds",40,{"Iron nugget":6},1],["Sniper rounds",13,{"Iron block":1},1],["Rockets",4,{TNT:1,"Iron ingot":1},1],["RPG shells",2,{TNT:2,"Iron ingot":1},1]);
+const has=n=>creative||gear[n],say=t=>$("msg").textContent=t;
+const boatMesh=new THREE.Group();scene.add(boatMesh);boatMesh.visible=false;
+for(const[w,h,d,x,y,z]of[[1.4,.15,2.2,0,0,0],[.15,.45,2.2,.7,.2,0],[.15,.45,2.2,-.7,.2,0],[1.4,.45,.15,0,.2,1.1],[1.4,.45,.15,0,.2,-1.1]])part(boatMesh,0x9a6438,w,h,d,x,y,z);
+const afloat=()=>W==over&&pos.y<SEA+1.5&&!get(fl(pos.x),SEA-1,fl(pos.z));
+function boat(){if(boating){boating=false;return}if(!has("Boat"))return say("Craft a boat first");if(!afloat())return say("Get into the water first");boating=true;fly=false}
+function trace(range,wall){const d=cam.getWorldDirection(new THREE.Vector3()),p=cam.position.clone();for(let t=0;t<range;t+=.25){p.addScaledVector(d,.25);if(wall&&solid(p.x,p.y,p.z))break;for(const m of mobs){const k=m.g.scale.x,q=m.g.position;if(Math.hypot(p.x-q.x,p.z-q.z)<.6*k&&p.y>q.y-.1&&p.y<q.y+1.9*k)return{m,p}}}return{p}}
+const owned=()=>Object.keys(GUNS).filter(has);
+function weapon(){const l=owned();if(!l.length)return say("You have no weapon yet");wep=(wep+1)%l.length;say("Holding "+l[wep])}
+function shoot(){if(reload>0)return;const l=owned(),n=l[wep%l.length];if(!n)return say("Craft a weapon first");const g=GUNS[n];
+ if(!creative){if(n=="Bow"){if(!arrows)return say("You need arrows");arrows--}else{if(!stash[g.ammo])return say("You need "+g.ammo);stash[g.ammo]--}}
+ reload=g.wait;const h=trace(g.range,true),from=cam.position.clone();from.y-=.25;
+ const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([from,h.p]),new THREE.LineBasicMaterial({color:g.splash?0xff5a1a:0xffe08a}));scene.add(line);setTimeout(()=>{scene.remove(line);line.geometry.dispose();line.material.dispose()},90);
+ if(g.splash){burst([h.p.x-.5,h.p.y-.5,h.p.z-.5],"#ff7a1a");for(const m of[...mobs])if(m.g.position.distanceTo(h.p)<g.splash+m.g.scale.x-1)wound(m,g.d)}else if(h.m)wound(h.m,g.d)}
+function lead(){if(!has("Lead"))return say("Craft a lead first");const h=trace(6,true);if(!h.m||h.m.bad)return say("Aim at an animal");h.m.led=!h.m.led;say(h.m.led?"The animal is following you":"You let it go")}
+const NAMES={woolly:"Woolly",snorter:"Snorter",archer:"Rattler",puff:"Fizzpod",shambler:"Shambler",skitter:"Skitter",sentinel:"Fortress sentinel",wraith:"Gloom wraith",listener:"Deep Listener",boss:"Star Guardian"};
+function label(text,color,frac){const cv=document.createElement("canvas");cv.width=256;cv.height=64;const q=cv.getContext("2d");q.font="bold 28px sans-serif";q.textAlign="center";q.lineWidth=5;q.strokeStyle="#000";q.strokeText(text,128,30);q.fillStyle=color;q.fillText(text,128,30);
+ if(frac!==undefined){q.fillStyle="#000";q.fillRect(48,42,160,14);q.fillStyle="#ff3b55";q.fillRect(50,44,156*Math.max(0,frac),10)}
+ const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),depthTest:false}));sp.scale.set(1.8,.45,1);return sp}
+function unlabel(sp){sp.parent?.remove(sp);sp.material.map.dispose();sp.material.dispose()}
+function tag(m){if(m.shown===m.hp)return;m.max??=m.hp;m.shown=m.hp;if(m.tag)unlabel(m.tag);m.tag=label(NAMES[m.type]+" "+Math.max(0,Math.ceil(m.hp))+"/"+m.max,"#fff",m.hp/m.max);const k=m.g.scale.x||1;m.tag.scale.multiplyScalar(1/k);m.tag.position.y=2.2;m.g.add(m.tag)}
+function pop(at,text,color){const sp=label(text,color);sp.position.copy(at);scene.add(sp);let n=0;const id=setInterval(()=>{sp.position.y+=.05;if(++n>14){clearInterval(id);unlabel(sp)}},50)}
+let audio,kx=0,kz=0;
+for(const ev of["pointerdown","keydown"])addEventListener(ev,()=>{try{audio??=new AudioContext();audio.resume()}catch{}});
+function oof(){if(!audio)return;const o=audio.createOscillator(),v=audio.createGain(),t=audio.currentTime;o.type="sawtooth";o.frequency.setValueAtTime(230,t);o.frequency.exponentialRampToValueAtTime(70,t+.22);v.gain.setValueAtTime(.25,t);v.gain.exponentialRampToValueAtTime(.001,t+.25);o.connect(v).connect(audio.destination);o.start(t);o.stop(t+.26)}
+function wound(m,n){m.hp-=n;pop(m.g.position.clone().setY(m.g.position.y+1.9),"-"+Math.ceil(n),"#ffd23f");{const dx=m.g.position.x-pos.x,dz=m.g.position.z-pos.z,l=Math.hypot(dx,dz)||1,f=m.type=="boss"?3:9;m.kx=dx/l*f;m.kz=dz/l*f;m.vy=m.type=="boss"?0:5}if(m.hp>0)return;if(!m.bad){food++;if(m.type=="woolly")give("White wool",2);say(m.type=="woolly"?"You got food and wool":"You got food")}if(m.type=="sentinel"){inv[I["Void shard"]]+=2;give("Enchanted book",1);give("Sharpness book",1);say("The sentinel dropped 2 Void shards and two books")}if(m.type=="listener"){give("Enchanted book",1);give("Sharpness book",1);say("The Deep Listener fell and dropped two books")}if(m.type=="boss"){won=true;say("Guardian defeated. The Skysail cache is unlocked")}drop(m);hud()}
+function blast(){if(!stash["Air blast"])return say("Craft air blasts first (1 Coal, 1 Stick)");stash["Air blast"]--;vy=17;on=false;burst([pos.x-.5,pos.y-.5,pos.z-.5],"#dff6ff");say("Air blasts left: "+stash["Air blast"])}
+function life(dt){reload-=dt;clock+=dt;if(clock>1){clock=0;if(get(fl(pos.x),fl(pos.y-.1),fl(pos.z))==I.Lava)hurt(6);spawn()}regen+=dt;if(regen>4){regen=0;hp=Math.min(20,hp+1)}
+ for(const m of[...mobs]){const p=m.g.position,dx=pos.x-p.x,dz=pos.z-p.z,dist=p.distanceTo(pos);if(dist>48){drop(m);continue}
+  if(m.type=="listener")m.alert=Math.max((m.alert||0)-dt,dist<3||dist<20&&(keys.KeyW||keys.KeyS||keys.KeyA||keys.KeyD||keys.Space||keys.KeyF||keys.mouse||keys.dig)?4:0);
+  const chase=m.type=="listener"?m.alert>0:m.bad&&!creative&&dist<14;let sp=1;m.cd-=dt;
+  if(m.led){m.a=Math.atan2(dx,dz);sp=dist>2.5?4:0}else if(chase){m.a=Math.atan2(dx,dz);sp=m.type=="listener"?(dist>1.8?3.4:0):m.type=="puff"?2.6:dist>7?2:0}else if(m.cd<0){m.cd=2+rnd()*3;m.a=rnd()*7}
+  if(m.type=="puff"){m.fuse=chase&&dist<2.5?m.fuse+dt:0;m.g.scale.setScalar(1+m.fuse*.4);if(m.fuse>1.4){boom(m);continue}}
+  const bite=m.type=="shambler"||m.type=="skitter"||m.type=="listener";if(m.type=="listener"&&chase&&dist<2.4&&m.cd<0){m.cd=1.5;hurt(9,p)}else if(bite&&chase&&dist<1.6&&m.cd<0){m.cd=1;hurt(3,p)}
+  if(m.bad&&!bite&&m.type!="puff"&&chase&&m.cd<0){m.cd=2;const s=new THREE.Mesh(new THREE.BoxGeometry(.12,.12,.12),basic(0x3a2410));s.position.set(p.x,p.y+1.4,p.z);scene.add(s);shots.push({m:s,v:new THREE.Vector3(dx,pos.y+1-s.position.y,dz).setLength(13),t:2,dmg:m.type=="wraith"?5:4})}
+  tag(m);const nx=p.x+(Math.sin(m.a)*sp+(m.kx||0))*dt,nz=p.z+(Math.cos(m.a)*sp+(m.kz||0))*dt;m.kx=(m.kx||0)*Math.pow(.01,dt);m.kz=(m.kz||0)*Math.pow(.01,dt);if(!solid(nx,p.y+.1,nz)&&!solid(nx,p.y+1.1,nz)){p.x=nx;p.z=nz}else if(m.vy==0&&sp)m.vy=7;
+  m.vy=Math.max(m.vy-22*dt,-15);const ny=p.y+m.vy*dt;if(solid(p.x,ny,p.z)){if(m.vy<0)p.y=fl(ny)+1;m.vy=0}else p.y=ny;m.g.rotation.y=m.a}
+ for(const q of[...shots]){q.m.position.addScaledVector(q.v,dt);q.t-=dt;const s=q.m.position,struck=Math.hypot(s.x-pos.x,s.z-pos.z)<.5&&s.y>pos.y&&s.y<pos.y+1.8;if(struck)hurt(q.dmg,s.clone().addScaledVector(q.v,-1));if(struck||q.t<0||solid(s.x,s.y,s.z)){scene.remove(q.m);shots=shots.filter(k=>k!=q)}}
+ {const full=Math.ceil(hp/2),t=creative?"":"♥".repeat(full)+"♡".repeat(10-full)+" 🍖"+food+(owned().length?" · "+owned()[wep%owned().length]+" "+(owned()[wep%owned().length]=="Bow"?arrows:stash[GUNS[owned()[wep%owned().length]].ammo]||0):"");if($("hearts").textContent!=t)$("hearts").textContent=t}}
+function eat(){if(food&&hp<20){food--;hp=Math.min(20,hp+6)}}
+const HARD={Grass:.8,Dirt:.7,Sand:.7,Gravel:.8,Leaves:.3,Timber:2,"Pale log":2,Stone:3,Cobble:3,Coal:4,Iron:5,Lapis:5,Gold:5,Sparkstone:5,Emerald:6,Diamond:6,Cinderite:10,Nightglass:15};
+const cracks=[1,2,3,4,5].map(stage=>{const cv=document.createElement("canvas");cv.width=cv.height=32;const q=cv.getContext("2d");q.strokeStyle="#000000cc";q.lineWidth=1.5;
+ for(let i=0;i<stage*3;i++){let x=16,y=16,a=i*2.4;q.beginPath();q.moveTo(x,y);for(let j=0;j<=stage;j++){a+=Math.sin(i*7+j*13)*.9;x+=Math.cos(a)*4;y+=Math.sin(a)*4;q.lineTo(x,y)}q.stroke()}
+ const t=new THREE.CanvasTexture(cv);t.magFilter=THREE.NearestFilter;return t});
+const crack=new THREE.Mesh(new THREE.BoxGeometry(1.012,1.012,1.012),new THREE.MeshBasicMaterial({map:cracks[0],transparent:true,depthWrite:false}));crack.visible=false;scene.add(crack);
+let bits=[];
+function burst(b,color){for(let i=0;i<14;i++){const m=new THREE.Mesh(new THREE.BoxGeometry(.14,.14,.14),new THREE.MeshBasicMaterial({color}));m.position.set(b[0]+Math.random(),b[1]+Math.random(),b[2]+Math.random());scene.add(m);bits.push({m,t:.6,v:new THREE.Vector3(Math.random()*4-2,Math.random()*4,Math.random()*4-2)})}}
+function debris(dt){for(const p of[...bits]){p.t-=dt;p.v.y-=14*dt;p.m.position.addScaledVector(p.v,dt);if(p.t<0){scene.remove(p.m);p.m.geometry.dispose();p.m.material.dispose();bits=bits.filter(k=>k!=p)}}}
+function mine(dt){crack.visible=false;const h=!creative&&(keys.KeyF||keys.mouse||keys.dig)&&aim(),t=h&&get(...h.b);if(!t||t==P||t==V||t==I.Lava&&!creative||t==I.Bedrock){mined=0;return}
+ const n=B[t][0],k=h.b.join();if(n=="Skysail cache"&&!won){$("msg").textContent="Defeat the Star Guardian first";mined=0;return}if(k!=target){target=k;mined=0}if(tier<(NEED[n]||0)){$("msg").textContent="You need a "+TOOLS[NEED[n]].toLowerCase()+" for "+n;return}
+ mined+=dt*(1+tier*.6);const need=HARD[n]||1.5;crack.visible=true;crack.position.set(h.b[0]+.5,h.b[1]+.5,h.b[2]+.5);crack.material.map=cracks[Math.min(4,fl(mined/need*5))];$("msg").textContent="Mining "+n+" "+Math.min(100,fl(mined/need*100))+"%";
+ if(mined>=need){mined=0;crack.visible=false;burst(h.b,B[t][1]);edit(false,true);$("msg").textContent=n=="Skysail cache"?(sail=true,"You got the Skysail! Hold Space while falling to glide"):""}}
+function pour(){const say=t=>$("msg").textContent=t;if(!bucket)return say("Craft a bucket first (3 Iron)");
+ if(bucket==1){let wet=false;for(let a=-4;a<=4;a++)for(let b=-4;b<=4;b++)if(W==over&&pos.y<SEA+2&&ground(fl(pos.x)+a,fl(pos.z)+b)<SEA)wet=true;if(wet)bucket=2;return say(wet?"Bucket filled with water":"Stand by water to fill the bucket")}
+ const h=aim();if(!h||!h.prev)return say("Aim at the ground near lava");set(...h.prev,I.Water);flows.push([...h.prev,4]);bucket=1;say("Water poured")}
+const SIDES=[[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,-1,0],[0,1,0]];
+function cool2(x,y,z){for(const[a,b,c]of SIDES)if(get(x+a,y+b,z+c)==I.Lava){set(x+a,y+b,z+c,I.Nightglass);$("msg").textContent="Water met lava: Nightglass formed"}}
+function flow(dt){ft+=dt;if(ft<.15)return;ft=0;const now=flows;flows=[];
+ for(const[x,y,z,l]of now){if(get(x,y,z)!=I.Water)continue;cool2(x,y,z);const fill=(a,b,c,n)=>{if(inside(a,b,c)&&b>0&&!get(a,b,c)){set(a,b,c,I.Water);flows.push([a,b,c,n])}};
+  if(!get(x,y-1,z))fill(x,y-1,z,4);else if(l>0&&get(x,y-1,z)!=I.Water)for(let i=0;i<4;i++)fill(x+SIDES[i][0],y,z+SIDES[i][2],l-1)}}
+const LOOT={village:{Food:4,Planks:12,Stick:8,Iron:2},tower:{Iron:4,Coal:8,Gold:2,Food:2},temple:{Gold:5,Diamond:1,Emerald:3,Sand:10,"Enchanted book":1,"Sharpness book":1},snow:{Food:5,Coal:6,Ice:8},swamp:{Food:3,Lapis:6,Sparkstone:5},jungle:{Emerald:4,Gold:3,Stick:6,Food:3},vault:{Diamond:1,Iron:6,Lapis:4,"Enchanted book":1,"Sharpness book":1},fort:{Diamond:1,Gold:6,Coal:10,"Enchanted book":1,"Sharpness book":1}};
+let chests={},open="";
+const known=n=>n=="Stick"||n=="Food"||n.endsWith(" book")||I[n]!==undefined;
+function give(n,q){if(n.endsWith(" book"))stash[n]=(stash[n]||0)+q;else if(n=="Stick")sticks+=q;else if(n=="Food")food+=q;else inv[I[n]]+=q}
+const count=n=>n.endsWith(" book")?stash[n]||0:n=="Stick"?sticks:n=="Food"?food:inv[I[n]];
+function starting(k){const out={},t=LOOT[loot[k]];let h=seed;for(const ch of k)h=(h*31+ch.charCodeAt(0))%100003;for(const n in t||{}){h=(h*137+71)%100003;const q=h%(t[n]+1);if(q)out[n]=q}return out}
+const stock=k=>chests[k]||starting(k);
+async function change(k,fn){if(change.on)return;change.on=true;
+ try{let items=stock(k);if(db){const ref=db.doc("worlds/"+wid+"/chests/"+k),snap=await ref.get();if(snap.exists)items=snap.data().items||{};items={...items};fn(items);await ref.set({items})}else{items={...items};fn(items)}
+  chests[k]=items;if(!db)LS.set("c:"+wid,chests)}catch{$("msg").textContent="Could not use the chest. You may only have view access"}
+ change.on=false;showChest();hud()}
+function showChest(){if(!open)return;const items=stock(open),mine=creative?[B[sel][0]]:["Stick","Food","Enchanted book","Sharpness book",...B.slice(1).map(b=>b[0])].filter(n=>count(n)>0);
+ const btn=(a,n,q)=>`<button data-a="${a}" data-n="${n}">${n} × ${q}</button> `;
+ $("chest").innerHTML="<b>Chest</b><p>Tap to take:</p>"+(Object.entries(items).filter(([n,q])=>known(n)&&q>0).map(([n,q])=>btn("take",n,fl(q))).join("")||"Empty")+"<p>Tap to store:</p>"+mine.map(n=>btn("put",n,creative?10:count(n))).join("")+'<p><button data-a="close">Close</button></p>'}
+$("chest").onclick=e=>{const d=e.target.closest("button")?.dataset;if(!d||change.on)return;if(d.a=="close"){open="";$("chest").hidden=true;return}const n=d.n;if(!known(n))return;
+ change(open,items=>{if(d.a=="take"){give(n,fl(items[n]||0));delete items[n]}else{const q=creative?10:count(n);items[n]=(items[n]||0)+q;if(!creative)give(n,-q)}})};
+function edit(place,done){
+ const ch=(place||done||creative)&&aim();
+ if(place&&ch&&get(...ch.b)==I["Gun table"]){tableOpen=true;$("book").hidden=false;hud();return}
+ if(place&&ch&&get(...ch.b)==I.Bed){if(W==over){bed=ch.b;night=false;sky();say("You slept. You will wake here if knocked out")}else say("You can only sleep in the overworld");return}
+ if(ch&&[I.Chest,I["Large chest"]].includes(get(...ch.b))){const k=DIMS.indexOf(W)+"_"+ch.b.join("_");if(place){open=k;$("chest").hidden=false;showChest();return}change(k,items=>{for(const n in items){if(known(n)&&!creative)give(n,fl(items[n]));delete items[n]}})}
+ if(!place&&!done&&(strike()||!creative))return;
+ const h=aim();if(!h)return;const at=place?h.prev:h.b;if(!at)return;
+ if(!creative){const t=get(...at);if(place){if(!inv[sel])return;set(...at,sel);if(hits(pos)){set(...at,0);return}inv[sel]--}else if(t!=P){const need=NEED[B[t][0]]||0;if(tier<need){$("msg").textContent="You need a "+TOOLS[need].toLowerCase()+" for "+B[t][0];return}$("msg").textContent="";inv[t]++;set(...at,0)}}
+ else{const r=(brush-1)/2;box(at[0]-r,at[1]-r,at[2]-r,brush,brush,brush,place?sel:0);if(place&&sel==I.Water)flows.push([...at,4]);if(place&&sel==I.Lava&&SIDES.some(([a,b,c])=>get(at[0]+a,at[1]+b,at[2]+c)==I.Water))set(...at,I.Nightglass);if(place&&hits(pos))fly=true,pos.y+=brush}
+ hud()
+}
+function stamp(){const h=creative&&aim();if(h&&h.prev)BUILDS[names[kind]](...h.prev)}
+let tm;new MutationObserver(()=>{clearTimeout(tm);if($("msg").textContent)tm=setTimeout(()=>$("msg").textContent="",2500)}).observe($("msg"),{childList:true});
+const acts={talk,blast,weapon,shoot,boat,lead,menu:()=>$("menubox").hidden=!$("menubox").hidden,helpb:()=>$("help").hidden=false,pour,eat,craft:()=>{tableOpen=false;$("book").hidden=!$("book").hidden},mode:()=>{creative=!creative;if(!creative)fly=false},fly:()=>{if(creative)fly=!fly;vy=0},brush:()=>brush=(brush+2)%6,kind:()=>kind=(kind+1)%names.length,stamp,night:()=>{night=!night;sky()},home,dig:()=>edit(false),put:()=>edit(true),go:()=>$("help").hidden=true};
+for(const id in acts)$(id).onclick=e=>{acts[id]();e.target.blur();hud()};
+$("bar").onclick=e=>{const b=e.target.closest("button");if(b){sel=+b.dataset.i;hud()}};
+const hot={KeyV:"fly",KeyB:"brush",KeyT:"stamp",KeyN:"night",KeyR:"home",KeyF:"dig",KeyE:"put",KeyC:"craft",KeyQ:"eat",KeyX:"pour",KeyZ:"shoot",KeyJ:"boat",KeyL:"lead",KeyH:"weapon",KeyU:"blast"};
+addEventListener("keydown",e=>{if(!wid||e.target.tagName=="INPUT")return;keys[e.code]=true;if(e.code=="Space")e.preventDefault();if(hot[e.code]){acts[hot[e.code]]();hud()}const n=+e.key,l=$("bar").children[n-1];if(n&&l){sel=+l.dataset.i;hud()}});
+addEventListener("keyup",e=>keys[e.code]=false);addEventListener("blur",()=>{for(const k in keys)keys[k]=false});
+document.querySelectorAll("[data-k]").forEach(b=>{b.onpointerdown=()=>keys[b.dataset.k]=true;b.onpointerup=b.onpointerleave=b.onpointercancel=()=>keys[b.dataset.k]=false});
+let drag;const el=R.domElement;
+el.onpointerdown=e=>{drag={id:e.pointerId,x:e.clientX,y:e.clientY,m:0};el.setPointerCapture(e.pointerId);if(e.button==0&&e.pointerType=="mouse")keys.mouse=true};
+el.onpointermove=e=>{if(!drag||e.pointerId!=drag.id)return;const a=e.clientX-drag.x,b=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;drag.m+=Math.abs(a)+Math.abs(b);yaw-=a*.005;pitch=Math.max(-1.55,Math.min(1.55,pitch-b*.005))};
+el.onpointerup=e=>{keys.mouse=false;if(drag&&drag.m<6&&e.pointerType=="mouse")edit(e.button==2);drag=null};el.onpointercancel=()=>{drag=null;keys.mouse=false};el.oncontextmenu=e=>e.preventDefault();
+$("dig").onpointerdown=()=>keys.dig=true;$("dig").onpointerup=$("dig").onpointerleave=$("dig").onpointercancel=()=>keys.dig=false;
+let run=false,tapped=0;
+addEventListener("keydown",e=>{if(e.code=="KeyW"&&!e.repeat){if(e.timeStamp-tapped<300)run=true;tapped=e.timeStamp}});
+addEventListener("keyup",e=>{if(e.code=="KeyW")run=false});addEventListener("blur",()=>run=false);
+$("shoot").onpointerdown=()=>keys.fire=true;$("shoot").onpointerup=$("shoot").onpointerleave=$("shoot").onpointercancel=()=>keys.fire=false;
+let last=performance.now();
+function frame(now){
+ const dt=Math.min((now-last)/1000,.04);last=now;
+ const f=(keys.KeyW?1:0)-(keys.KeyS?1:0),s=(keys.KeyD?1:0)-(keys.KeyA?1:0),glide=(sail||creative)&&!on&&!fly&&keys.Space&&vy<0,v=(fly?(run?28:16):glide?13:run||(keys.ShiftLeft&&!fly)?9:5.5)*(boating?2:1)*dt/(Math.hypot(f,s)||1);
+ for(const[a,d]of[["x",(-Math.sin(yaw)*f+Math.cos(yaw)*s)*v],["z",(-Math.cos(yaw)*f-Math.sin(yaw)*s)*v]]){pos[a]+=d;if(hits(pos)){pos[a]-=d;if(on){pos.y+=1.05;pos[a]+=d;if(hits(pos)){pos.y-=1.05;pos[a]-=d}}}}
+ if(fly)vy=((keys.Space?1:0)-(keys.ShiftLeft?1:0))*12;else{if(keys.Space&&on)vy=8;vy=Math.max(vy-22*dt,-20);if(W==over&&pos.y<SEA-1){vy=Math.max(vy,-3);if(keys.Space)vy=4}}
+ if(glide)vy=Math.max(vy,-2);pos.y+=vy*dt;on=false;if(hits(pos)){pos.y-=vy*dt;on=vy<0;vy=0}
+ for(const[a,d]of[["x",kx],["z",kz]]){pos[a]+=d*dt;if(hits(pos))pos[a]-=d*dt}kx*=Math.pow(.01,dt);kz*=Math.pow(.01,dt);
+ if(boating){if(afloat()){pos.y=SEA-.35;vy=0;on=true}else boating=false}boatMesh.visible=boating;boatMesh.position.copy(pos);boatMesh.rotation.y=yaw;
+ pos.x=Math.max(1,Math.min(W.S-1,pos.x));pos.z=Math.max(1,Math.min(W.S-1,pos.z));
+ cool-=dt;if(W==over){const n=biome(pos.x,pos.z)[0];if($("info").textContent!=n)$("info").textContent=n}const gt=get(fl(pos.x),fl(pos.y+.5),fl(pos.z));if(cool<0&&(gt==P||gt==V))travel(gt);if(W==voidw&&pos.y<6)home();
+ cam.position.set(pos.x,pos.y+1.55,pos.z);cam.rotation.set(pitch,yaw,0);
+ mine(dt);debris(dt);if(keys.KeyZ||keys.fire)shoot();flow(dt);life(dt);stream();scenery(dt,now);R.render(scene,cam);requestAnimationFrame(frame)
+}
+let uid=null,ver=2,lastMe="";
+const DIMS=[over,ember,voidw],LS={get(k){try{return JSON.parse(localStorage.getItem("sky:"+k))}catch{return null}},set(k,v){try{localStorage.setItem("sky:"+k,JSON.stringify(v))}catch{$("msg").textContent="Could not save on this device"}}};
+function note(x,y,z,t){const d=DIMS.indexOf(W),c=d+"_"+(x>>4)+"_"+(z>>4),f="k"+x+"_"+y+"_"+z;(pend[c]??={})[f]=t;(saved[c]??={})[f]=t}
+function apply(c,data){const keep=W,r=rec;W=DIMS[+c[0]];rec=false;if(W)for(const[f,t]of Object.entries(data)){if(pend[c]&&f in pend[c])continue;const[x,y,z]=f.slice(1).split("_").map(Number);if(B[t]!==undefined&&inside(x,y,z)&&get(x,y,z)!=t)set(x,y,z,t);(saved[c]??={})[f]=t}W=keep;rec=r}
+function restore(me){const a=me?.at;if(!a||!DIMS[a.w]||![a.x,a.y,a.z,a.a].every(Number.isFinite))return;const keep=W;W=DIMS[a.w];const p=new THREE.Vector3(a.x,a.y+.05,a.z);if(a.x>0&&a.z>0&&a.x<W.S&&a.z<W.S&&!hits(p)){pos.copy(p);yaw=a.a;cool=2}else W=keep}
+async function flush(){if(busy||!wid)return;busy=true;
+ const items={};B.forEach((b,i)=>{if(b&&inv[i])items[b[0]]=inv[i]});const r1=v=>Math.round(v*10)/10;
+ const mine_={items,at:{w:DIMS.indexOf(W),x:r1(pos.x),y:r1(pos.y),z:r1(pos.z),a:r1(yaw)},tier,sticks,armour,food,bucket,sail,won,creative,gear,arrows,stash,wep,bed},now=JSON.stringify(mine_);LS.set("me:"+wid,mine_);
+ if(db&&uid&&now!=lastMe)try{await db.doc("data/users/"+uid+"/"+wid).set(JSON.parse(now));lastMe=now}catch{$("msg").textContent="Your progress is not saved to your account yet"}
+ for(const c of Object.keys(pend)){const data=pend[c];delete pend[c];
+  if(!db){LS.set("w:"+wid,saved);continue}
+  const ref=db.doc("worlds/"+wid+"/chunks/"+c);
+  try{await ref.update(data).catch(()=>ref.set(saved[c]))}catch{pend[c]={...data,...pend[c]};$("msg").textContent="Not saved yet. You may only have view access"}}
+ busy=false}
+function seedOf(t){t=t.trim();if(!t)return fl(Math.random()*1e9);let h=7;for(const c of t)h=(h*31+c.charCodeAt(0))%1000000007;return h}
+function play(w){$("codeinfo").textContent="World code: "+w.id;ver=w.v||1;if(ver>2){const S=ver>5?544:384;over.S=S;over.d=new Uint8Array(S*S*H);water.scale.set(S/256,S/256,1);water.position.set(S/2,SEA-.15,S/2)}wid=w.id;seed=w.seed%1000;let a=w.seed;rnd=()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t^=t+Math.imul(t^t>>>7,61|t);return((t^t>>>14)>>>0)/4294967296};
+ $("where").textContent="Building the world…";
+ setTimeout(async()=>{W=over;generate();rnd=Math.random;rec=true;
+  let me=LS.get("me:"+wid);
+  if(db&&uid)try{const snap=await db.doc("data/users/"+uid+"/"+wid).get();if(snap.exists)me=snap.data()}catch{uid=null;$("msg").textContent="Could not load your account save. Reload to retry"}
+  if(me){if(me.items){for(const[n,q]of Object.entries(me.items))if(I[n]!==undefined)inv[I[n]]=q}else me.inv?.forEach((v,i)=>inv[i]=v);({tier=0,sticks=0,armour=0,food=0,bucket=0,sail=false,won=false,gear={},arrows=0,stash={},wep=0,bed=null}=me);creative=false;for(const n in stash)if(I[n]!==undefined){inv[I[n]]+=stash[n];delete stash[n]}}
+  if(db)db.collection("worlds/"+wid+"/chunks").onSnapshot(q=>q.docs.forEach(d=>apply(d.id,d.data())));else for(const[c,d]of Object.entries(LS.get("w:"+wid)||{}))apply(c,d);
+  if(db)db.collection("worlds/"+wid+"/chests").onSnapshot(q=>{q.docs.forEach(d=>chests[d.id]=d.data().items||{});showChest()});else chests=LS.get("c:"+wid)||{};
+  $("start").hidden=true;home();restore(me);sky();hud();if(w.fresh&&db)addChat("Game","Your world code is "+wid+". Friends you have shared the game with can type it and press Join.");setInterval(flush,1500);requestAnimationFrame(frame);friends()},50)}
+let myMsg="",myAt=0;const heard=new Map();
+function addChat(n,m){const d=document.createElement("div");d.textContent=(String(n||"").slice(0,16)||"Player")+": "+String(m).slice(0,120);$("log").append(d);while($("log").children.length>30)$("log").firstChild.remove();$("chat").hidden=false;d.scrollIntoView({block:"nearest"})}
+function talk(){$("chat").hidden=!$("chat").hidden;if(!$("chat").hidden){for(const k in keys)keys[k]=false;$("nick").value||=localStorage.getItem("sky:nick")||"";$("say").focus()}}
+$("say").onkeydown=e=>{if(e.key=="Escape"){$("chat").hidden=true;e.target.blur()}if(e.key!="Enter"||e.isComposing)return;e.stopPropagation();const m=e.target.value.trim();if(!m){$("chat").hidden=true;e.target.blur();return}myMsg=m;myAt=Date.now();try{localStorage.setItem("sky:nick",$("nick").value)}catch{}addChat($("nick").value,m);if(!room)addChat("Game","Chat only reaches friends in the shared online game");e.target.value=""};
+addEventListener("keydown",e=>{if(e.key=="Enter"&&wid&&e.target==document.body){e.preventDefault();talk()}});
+function friends(){if(!room)return;const seen=new Map();
+ setInterval(()=>{room.presence({w:wid,d:DIMS.indexOf(W),x:pos.x,y:pos.y,z:pos.z,a:yaw,n:$("nick").value,m:myMsg,mt:myAt}).catch(()=>{});const here=new Set();
+  for(const q of room.peers()){const s=q.presence;if(!q.sameTab&&s.w===wid&&s.mt&&typeof s.m=="string"&&heard.get(q.peer)!==s.mt){heard.set(q.peer,s.mt);addChat(s.n,s.m)}if(q.sameTab||s.w!==wid||s.d!==DIMS.indexOf(W)||![s.x,s.y,s.z,s.a].every(Number.isFinite))continue;here.add(q.peer);let g=seen.get(q.peer);
+   if(!g){g=new THREE.Group();part(g,0x2f7fe0,.6,1,.35,0,.6,0);part(g,0xffc99c,.5,.5,.5,0,1.4,0);part(g,0x2b2350,.3,.08,.05,0,1.45,-.27);seen.set(q.peer,g);scene.add(g)}
+   g.position.set(s.x,s.y,s.z);g.rotation.y=s.a}
+  for(const[k,g]of seen)if(!here.has(k)){scene.remove(g);seen.delete(k)}},100)}
+function row(w){const b=document.createElement("button");b.textContent=String(w.name);b.onclick=()=>{$("list").textContent="";play(w)};$("list").append(b," ")}
+(async()=>{const wait=p=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),8000))]);
+ if(window.claude?.use){db=await wait(claude.use("db"));room=await wait(claude.use("room"));const u=await wait(claude.use("user"));if(u)uid=await wait(u.id())}
+ let worlds=LS.get("worlds")||[];
+ if(db)try{worlds=(await db.collection("worlds").get()).docs.map(d=>({id:d.id,...d.data()}))}catch{db=null}
+ $("where").textContent=db?"Pick a shared world or make one. Friends who open the same world can play with you.":"Pick a world or make one. Saved on this device only.";
+ worlds.forEach(row);
+ $("join").onclick=async()=>{const id=$("code").value.trim().toLowerCase(),no=t=>{$("where").textContent=t;$("join").disabled=false};if(!/^w[a-z0-9]+$/.test(id))return no("That is not a world code. It starts with w.");$("join").disabled=true;
+  let w=worlds.find(q=>q.id==id);if(!w&&db)try{const snap=await db.doc("worlds/"+id).get();if(snap.exists)w={id,...snap.data()}}catch{return no("Could not reach that world. Try again.")}
+  if(!w)return no(db?"No world has that code.":"Joining friends only works in the shared online game.");$("list").textContent="";play(w)};
+ $("make").onclick=async()=>{const w={name:$("wname").value.trim()||"My world",seed:seedOf($("wseed").value),v:7},id="w"+Date.now().toString(36);$("make").disabled=true;
+  try{if(db)await db.doc("worlds/"+id).set(w);else LS.set("worlds",[...worlds,{id,...w}])}catch{$("where").textContent="You need edit or contributor access to make a world. Pick an existing one.";$("make").disabled=false;return}
+  play({id,...w,fresh:true})}})();
+</script></body></html>
